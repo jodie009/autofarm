@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip penuh (Waypoint Dungeon Hijau + Resume Spawn & Serang Bathari Durga Aktif)...") end)
+pcall(function() print("[BUTO] Memulai skrip penuh (Waypoint Dungeon Hijau + Delay Clear 3.5d + Pause Cutscene + Resume Spawn)...") end)
 
 --------------------------------------------------------------------------------
 -- 1. SERVICES & CORE REFERENCES
@@ -29,7 +29,7 @@ local BRIDGE1_STUCK_MOVE_THRESHOLD = 3.5
 -- Konfigurasi Rute Waypoint Dungeon Hijau (34 Titik Berurutan)
 local WAYPOINT_SCAN_RADIUS = 135
 local WAYPOINT_ARRIVE_DIST = 22
-local WAYPOINT_CLEAR_DELAY = 1.5
+local WAYPOINT_CLEAR_DELAY = 3.5     -- Ditambah menjadi 3.5 detik setelah musuh di titik tersebut habis
 local SPAWN_RESUME_COOLDOWN = 1.5
 
 local DUNGEON_WAYPOINTS = {
@@ -98,6 +98,7 @@ local KEYWORDS = {
 	excluded = { "animrig", "anim_rig", "animationrig", "animation_rig", "rig_anim", "riganim", "riganimasi", "rig_animasi", "dummy", "viewmodel", "view_model", "previewrig", "preview_rig", "boneka latihan", "bonekalatihan", "boneka_latihan", "boneka", "latihan", "training dummy", "training_dummy", "trainingdummy", "practice dummy", "practice_dummy", "practicedummy", "punching bag", "punching_bag" },
 	durgaArea = { "gapura_batharidurga", "batharidurga", "gapura bathari durga", "gapura_bathari_durga", "gapurabatharidurga", "bathari durga", "bathari_durga", "pasetran durga", "pasetran_durga", "pasetrandurga", "pasetran", "durga" },
 	lawangKoriArea = { "jembatan_16_lawangkori", "lawangkori", "lawang kori", "lawang_kori" },
+	cutsceneGui = { "cutscene", "cinematic", "sinematik", "gerbang", "gate", "skip", "letterbox", "blackbar" },
 }
 
 local routeState = {
@@ -105,6 +106,14 @@ local routeState = {
 	lastVisitedIndex = 1,
 	clearedAt = nil,
 	lastSpawnResumeClock = 0,
+}
+
+local cutsceneState = {
+	active = false,
+	startedAt = 0,
+	lastDetectedAt = 0,
+	maxPauseSeconds = 8.0,
+	graceSeconds = 0.6,
 }
 
 local state = {
@@ -172,7 +181,7 @@ local ui = {}
 local app = {}
 
 --------------------------------------------------------------------------------
--- 3. SHARED UTILITIES
+-- 3. SHARED UTILITIES & CUTSCENE DETECTOR
 --------------------------------------------------------------------------------
 local function bindClick(btn, fn)
 	if not btn then return end
@@ -203,6 +212,65 @@ end
 local function formatDurationHMS(totalSec)
 	local sec = math.max(0, math.floor(tonumber(totalSec) or 0))
 	return string.format("%02d:%02d:%02d", math.floor(sec / 3600), math.floor((sec % 3600) / 60), sec % 60)
+end
+
+local function isCutsceneActive(hrp)
+	local now = os.clock()
+
+	if cutsceneState.active and (now - cutsceneState.startedAt) >= cutsceneState.maxPauseSeconds then
+		cutsceneState.active = false
+		return false
+	end
+
+	local detected = false
+	local cam = Workspace.CurrentCamera
+
+	if cam and (cam.CameraType == Enum.CameraType.Scriptable or cam.CameraType == Enum.CameraType.Fixed) then
+		detected = true
+	end
+
+	if not detected and cam and hrp and hrp.Parent then
+		if (cam.CFrame.Position - hrp.Position).Magnitude > 65 then
+			detected = true
+		end
+	end
+
+	if not detected and playerGui then
+		for _, desc in ipairs(playerGui:GetDescendants()) do
+			if desc:IsA("GuiObject") and desc.Visible and desc ~= ui.gui and not desc:IsDescendantOf(ui.gui) then
+				local nLow = desc.Name:lower()
+				if hasKeyword(nLow, KEYWORDS.cutsceneGui) then
+					detected = true
+					break
+				end
+				if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+					local tLow = tostring(desc.Text or ""):lower()
+					if string.find(tLow, "gerbang", 1, true) or string.find(tLow, "terbuka", 1, true) or string.find(tLow, "cutscene", 1, true) then
+						detected = true
+						break
+					end
+				end
+			end
+		end
+	end
+
+	if detected then
+		if not cutsceneState.active then
+			cutsceneState.active = true
+			cutsceneState.startedAt = now
+		end
+		cutsceneState.lastDetectedAt = now
+		return true
+	end
+
+	if cutsceneState.active then
+		if (now - cutsceneState.lastDetectedAt) < cutsceneState.graceSeconds then
+			return true
+		end
+		cutsceneState.active = false
+	end
+
+	return false
 end
 
 local function tapPos(pos, allowBottomHud)
@@ -615,6 +683,7 @@ local function handleBridge1Stuck15s(hrp)
 	end
 
 	if (now - state.bridge1StuckSince) >= BRIDGE1_STUCK_SECONDS and (now - state.bridge1LastWarpClock) >= 2.0 then
+		if isCutsceneActive(hrp) then return false end
 		resetBridge1StuckTimer()
 		state.bridge1LastWarpClock = now
 		state.triggeringBridge = false
@@ -1252,6 +1321,7 @@ end
 
 local function holdCharacterAtWitchOnDefeat(hrp, witchPos)
 	if state.closed or not hrp or not hrp.Parent or typeof(witchPos) ~= "Vector3" then return end
+	if isCutsceneActive(hrp) then return end
 	local holdPos = witchPos + Vector3.new(0, tonumber(cfg.height) or 9, 0)
 	state.witchGateHoldUntil = os.clock() + 3.0
 	hrp.AssemblyLinearVelocity = Vector3.zero
@@ -1298,6 +1368,7 @@ end
 -- Aturan saat kembali ke titik awal spawn -> langsung teleport ke titik waypoint terakhir yang dikunjungi
 local function handleSpawnOriginRules(hrp, hum)
 	if state.closed or not state.running or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then return false end
+	if isCutsceneActive(hrp) then return false end
 	if not isNearSpawnOrigin(hrp) then
 		state.spawnResetDoneForVisit = false
 		return false
@@ -1686,6 +1757,7 @@ end
 
 local function teleportToLocation(hrp, targetPos)
 	if state.closed or not hrp or not hrp.Parent or typeof(targetPos) ~= "Vector3" then return end
+	if isCutsceneActive(hrp) then return end
 	releaseWitchGateAnchor(hrp)
 	local dest = targetPos + Vector3.new(0, tonumber(cfg.height) or 9, 0)
 	hrp.AssemblyLinearVelocity = Vector3.zero
@@ -1747,6 +1819,7 @@ end
 --------------------------------------------------------------------------------
 local function hoverAbove(hrp, targetPart)
 	if state.closed or not hrp or not targetPart then return end
+	if isCutsceneActive(hrp) then return end
 	releaseWitchGateAnchor(hrp)
 	hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 	hrp.CFrame = CFrame.lookAt(targetPart.Position + Vector3.new(0, tonumber(cfg.height) or 9, 0), targetPart.Position)
@@ -1755,6 +1828,7 @@ end
 
 local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 	if state.bathariDurgaDefeated then return false end
+	if isCutsceneActive(hrp) then return false end
 	if handleBridge1Stuck15s(hrp) then return true end
 	if state.mode ~= "dungeon hijau" or state.closed or not state.running or not hrp or not hum then return false end
 	if isInPasetranDurga(hrp) or (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") then setStatusText("Gapura_BathariDurga / PVP ON -> Cek jembatan 1 & 2 OFF."); return false end
@@ -1794,6 +1868,7 @@ local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 
 	state.checkingBridgeId = targetBridge.id
 	if (hrp.Position - targetBridge.pos).Magnitude > cfg.bridgeRadius then
+		if isCutsceneActive(hrp) then return false end
 		state.triggeringBridge, state.activeModel, state.activePart = true, nil, nil
 		releaseWitchGateAnchor(hrp)
 		updateHeightForTarget(nil); restoreExpandedHitboxes(); setStatusText(string.format("Menuju %s...", targetBridge.name))
@@ -1829,6 +1904,10 @@ local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 end
 
 local function handleEmptyTargetWithDelay(char, hrp, hum, tool, dodged)
+	if isCutsceneActive(hrp) then
+		setStatusText("Cutscene gerbang terbuka -> Pause teleport...")
+		return false
+	end
 	if state.bathariDurgaDefeated then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
 		setStatusText(string.format("Bathari Durga kalah -> Skip cek jembatan 1 & 2%s", dodged and " | DODGE" or ""))
@@ -1886,6 +1965,11 @@ end
 
 -- Step rute berurutan 34 titik khusus mode dungeon hijau
 local function stepDungeonWaypointRoute(char, hrp, hum, tool, dodged)
+	if isCutsceneActive(hrp) then
+		setStatusText(string.format("Cutscene gerbang terbuka -> Pause TP (Titik %d/%d)", routeState.index, #DUNGEON_WAYPOINTS))
+		return
+	end
+
 	local totalWp = #DUNGEON_WAYPOINTS
 	if routeState.index < 1 or routeState.index > totalWp then
 		resetDungeonRoute(1, true)
@@ -1929,7 +2013,7 @@ local function stepDungeonWaypointRoute(char, hrp, hum, tool, dodged)
 		return
 	end
 
-	-- 3. Musuh di sekitar titik ini habis -> tunggu beberapa detik sebelum lanjut ke titik berikutnya
+	-- 3. Musuh di sekitar titik ini habis -> tunggu WAYPOINT_CLEAR_DELAY detik sebelum lanjut ke titik berikutnya
 	state.activeModel, state.activePart = nil, nil
 	updateHeightForTarget(nil)
 	restoreExpandedHitboxes()
@@ -1947,6 +2031,11 @@ local function stepDungeonWaypointRoute(char, hrp, hum, tool, dodged)
 		return
 	end
 
+	if isCutsceneActive(hrp) then
+		setStatusText(string.format("Cutscene gerbang terbuka -> Pause TP (Titik %d/%d)", routeState.index, totalWp))
+		return
+	end
+
 	routeState.clearedAt = nil
 	if routeState.index < totalWp then
 		routeState.index += 1
@@ -1955,7 +2044,6 @@ local function stepDungeonWaypointRoute(char, hrp, hum, tool, dodged)
 		teleportToLocation(hrp, nextPos)
 		setStatusText(string.format("Lanjut ke Titik %d/%d", routeState.index, totalWp))
 	else
-		-- Sudah mencapai titik terakhir (34/34) -> ulang siklus dari titik 1
 		resetDungeonRoute(1, true)
 		teleportToLocation(hrp, DUNGEON_WAYPOINTS[1])
 		setStatusText("Rute 34/34 selesai -> Ulang dari Titik 1/34")
@@ -1971,7 +2059,6 @@ local function resetFarmRuntimeStates()
 	releaseWitchGateAnchor(hrp)
 	if isNearSpawnOrigin(hrp) then
 		resetBridgeRulesOnReturnToSpawn()
-		-- Jangan reset routeState.lastVisitedIndex agar bisa resume ke titik terakhir
 	elseif not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON" then
 		resetDurgaBridgeRules()
 	else
@@ -2112,6 +2199,11 @@ function scanBatchState.step(char, hrp, hum)
 		scanBatchState.reset()
 		clearFarmActiveState()
 		setStatusText("Waiting character...")
+		return
+	end
+
+	if isCutsceneActive(hrp) then
+		setStatusText("Cutscene gerbang terbuka -> Pause teleport...")
 		return
 	end
 
@@ -2397,6 +2489,9 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 	local char, hrp, hum = getMyChar()
 	if not char or not hrp or not hum then return end
 	if state.running then
+		if isCutsceneActive(hrp) then
+			return
+		end
 		setCharacterCollisionForFarm(char, true)
 		stabilizeCharacterAntiFling(char, hrp, hum)
 		if handleSpawnOriginRules(hrp, hum) then
@@ -2702,7 +2797,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Waypoint Dungeon Hijau + Resume Spawn & Serang Bathari Durga Aktif)")
+	print("[BUTO] Main Menu aktif (Waypoint Dungeon Hijau + Delay Clear 3.5d + Pause Cutscene + Resume Spawn)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
