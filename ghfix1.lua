@@ -196,6 +196,22 @@ local function tapPos(pos, allowBottomHud)
 	end
 end
 
+local function releaseVimKey(kc)
+	if VIM and kc then
+		pcall(function()
+			VIM:SendKeyEvent(false, kc, false, game)
+		end)
+	end
+end
+
+local function releaseVirtualUserKeyR()
+	if VirtualUser then
+		pcall(function()
+			VirtualUser:SetKeyUp("r")
+		end)
+	end
+end
+
 local function pressKeyCode(keyCode)
 	if not keyCode then
 		return false
@@ -204,25 +220,15 @@ local function pressKeyCode(keyCode)
 		pcall(function()
 			VIM:SendKeyEvent(true, keyCode, false, game)
 		end)
-		task.delay(0.05, function()
-			pcall(function()
-				if VIM then
-					VIM:SendKeyEvent(false, keyCode, false, game)
-				end
-			end)
-		end)
+		task.delay(0.05, releaseVimKey, keyCode)
 		return true
 	end
 	if VirtualUser then
 		pcall(function()
 			VirtualUser:CaptureController()
 			VirtualUser:SetKeyDown("r")
-			task.delay(0.05, function()
-				pcall(function()
-					VirtualUser:SetKeyUp("r")
-				end)
-			end)
 		end)
+		task.delay(0.05, releaseVirtualUserKeyR)
 		return true
 	end
 	return false
