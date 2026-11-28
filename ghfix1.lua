@@ -20,9 +20,9 @@ local BRIDGE1_STUCK_SECONDS = 15.0
 local BRIDGE1_STUCK_AREA_RADIUS = 180.0
 local BRIDGE1_STUCK_MOVE_THRESHOLD = 3.5
 
-local WAYPOINT_SCAN_RADIUS = 650
+local WAYPOINT_SCAN_RADIUS = 220
 local WAYPOINT_ARRIVE_DIST = 22
-local WAYPOINT_CLEAR_DELAY = 5
+local WAYPOINT_CLEAR_DELAY = 3.5
 local ZERO_ENEMY_TELEPORT_DELAY = 15.0
 local SPAWN_RESUME_COOLDOWN = 1.5
 
@@ -151,7 +151,10 @@ local function getRemainingDungeonEnemiesFromGui()
 	if not guiRoot then return nil end
 	for _, desc in ipairs(guiRoot:GetDescendants()) do
 		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
-			local countStr = string.match(tostring(desc.Text or ""):lower(), "(%d+)%s*musuh%s*tersisa")
+			local low = tostring(desc.Text or ""):lower()
+			local countStr = string.match(low, "(%d+)%s*musuh%s*tersisa")
+				or string.match(low, "sisa%s*musuh%s*[:%-]?%s*(%d+)")
+				or string.match(low, "musuh%s*tersisa%s*[:%-]?%s*(%d+)")
 			if countStr then return tonumber(countStr) end
 		end
 	end
@@ -1484,6 +1487,21 @@ local function processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 	return false
 end
 
+local function triggerBridgeCheckIfFourRemaining(hrp, hum, tool, dodged)
+	if state.bathariDurgaDefeated or isInPasetranDurga(hrp) or (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") then
+		return false
+	end
+	if getRemainingDungeonEnemiesFromGui() == 4 then
+		if state.bridge1Stopped and state.bridge2Stopped then
+			state.bridge1Stopped, state.bridge2Stopped = false, false
+		end
+		state.emptyWaitStart = nil
+		setStatusText("Sisa 4 musuh -> Cek Jembatan 1 & 2")
+		return processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
+	end
+	return false
+end
+
 local function handleEmptyTargetWithDelay(hrp, hum, tool, dodged)
 	if state.bathariDurgaDefeated then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
@@ -1500,6 +1518,7 @@ local function handleEmptyTargetWithDelay(hrp, hum, tool, dodged)
 		setStatusText(string.format("Cari Kumbakarna/Indrajit (Tengah)%s", dodged and " | DODGE" or "")); return false
 	end
 	if isInPasetranDurga(hrp) then setStatusText(string.format("Gapura_BathariDurga (Skip Jembatan 1 & 2)%s", dodged and " | DODGE" or "")); return false end
+	if triggerBridgeCheckIfFourRemaining(hrp, hum, tool, dodged) then return true end
 	if isAtLawangKori(hrp) then state.bridge1Stopped = true end
 	if not state.bridge1Stopped and hasEnemyNearBridge1() then state.emptyWaitStart = nil; return processBridgeCheckWhenEmpty(hrp, hum, tool, dodged) end
 
@@ -1507,11 +1526,6 @@ local function handleEmptyTargetWithDelay(hrp, hum, tool, dodged)
 	if sisaMusuh ~= nil and sisaMusuh > 4 then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
 		setStatusText(string.format("Sisa %d musuh -> Mencari target di area", sisaMusuh)); return false
-	end
-	if sisaMusuh == 4 then
-		if state.bridge1Stopped and state.bridge2Stopped then state.bridge1Stopped, state.bridge2Stopped = false, false end
-		state.emptyWaitStart = nil; setStatusText("Sisa 4 musuh -> Cek Jembatan 1 & 2")
-		return processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 	end
 	if hasAnyDetectedEnemy(false) then state.emptyWaitStart = nil; return false end
 	if state.bridge1Stopped and state.bridge2Stopped then state.emptyWaitStart = nil; setStatusText("Target kosong (Cek Jembatan 1 & 2 selesai)."); return false end
@@ -1561,6 +1575,11 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		setStatusText(string.format("[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s", routeState.index, totalWp, enemyModel.Name, enemyDist, tool and tool.Name or "None", cfg.height, dodged and " | DODGE" or ""))
 		if tool then pcall(function() tool:Activate() end) end
 		tapPos(cfg.kerisPos)
+		return
+	end
+
+	local _, myRoot, myHum = getMyChar()
+	if myRoot and myHum and triggerBridgeCheckIfFourRemaining(myRoot, myHum, tool, dodged) then
 		return
 	end
 
@@ -2057,7 +2076,7 @@ xpcall(function()
 
 	pcall(function()
 		Workspace.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage, state.cachedGuiS1 = nil, nil; logStage(false) end end)
-		player.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage, state.cachedGuiS1 = nil, nil; logStage(false) end end)
+		player.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage, state.cachedGuiS1 = nil, nil; logStage(false) end)
 	end)
 
 	task.spawn(function()
