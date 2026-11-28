@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip penuh (Reset Durga Saat ke Spawn, Aturan Durga Kalah & Reset Spawn, Titik Aman Anti-Terpental/Jatuh, Console Log Koordinat/Lokasi/Stage/Spawn)...") end)
+pcall(function() print("[BUTO] Memulai skrip penuh (Reset Durga Saat ke Spawn, Aturan Durga Kalah & Reset Spawn, Titik Aman Anti-Terpental/Jatuh, Console Log Koordinat/Lokasi/Stage/Spawn, Anti-Stuck Jembatan 1 15d)...") end)
 
 --------------------------------------------------------------------------------
 -- 1. SERVICES & CORE REFERENCES
@@ -22,6 +22,10 @@ local PANEL_W, MIN_H, MAX_H, TITLE_H, TAB_H, CARD_GAP, HDR_H, BTN_H, TXT_SZ = 21
 local JEMBATAN_1_LOCK_RADIUS = 2600
 local SPAWN_ORIGIN_POS = Vector3.new(0.0, 204.5, 0.0)
 local SPAWN_TRIGGER_RADIUS = 35
+local BRIDGE1_STUCK_WARP_POS = Vector3.new(-1259.4, 473.5, -1509.2)
+local BRIDGE1_STUCK_SECONDS = 15.0
+local BRIDGE1_STUCK_AREA_RADIUS = 180.0
+local BRIDGE1_STUCK_MOVE_THRESHOLD = 3.5
 
 local cfg = {
 	defaultHeight = 9, savedHeight = 9, height = 9,
@@ -73,6 +77,9 @@ local state = {
 	lastGoodPos = nil,
 	lastSafeSaveClock = 0,
 	lastSpawnResetClock = 0,
+	bridge1StuckAnchorPos = nil,
+	bridge1StuckSince = nil,
+	bridge1LastWarpClock = 0,
 	chestClaimedThisOpening = false,
 	lastRewardStamp = 0,
 	lastRecordedRewardNorm = "",
@@ -491,6 +498,11 @@ end
 --------------------------------------------------------------------------------
 -- 6. ZONE, BRIDGE, DURGA DEFEATED & SPAWN RESET RULES
 --------------------------------------------------------------------------------
+local function resetBridge1StuckTimer()
+	state.bridge1StuckAnchorPos = nil
+	state.bridge1StuckSince = nil
+end
+
 local function resetChestRewardLock()
 	state.chestClaimedThisOpening, state.pendingRewardCandidate, state.pendingRewardObj = false, nil, nil
 	state.pendingRewardToken += 1
@@ -501,6 +513,67 @@ local function isNearSpawnOrigin(hrp)
 	return (hrp.Position - SPAWN_ORIGIN_POS).Magnitude <= SPAWN_TRIGGER_RADIUS
 end
 
+local function isNearBridge1Zone(hrp)
+	if not hrp or not hrp.Parent then return false end
+	local pos = hrp.Position
+	local b1Pos = FIXED_BRIDGES[1] and FIXED_BRIDGES[1].pos
+	if b1Pos and (pos - b1Pos).Magnitude <= BRIDGE1_STUCK_AREA_RADIUS then return true end
+	if (pos - BRIDGE1_STUCK_WARP_POS).Magnitude <= BRIDGE1_STUCK_AREA_RADIUS then return true end
+	return (state.checkingBridgeId == 1)
+end
+
+local function handleBridge1Stuck15s(hrp)
+	if state.closed or not state.running or state.bathariDurgaDefeated or not hrp or not hrp.Parent then
+		resetBridge1StuckTimer()
+		return false
+	end
+	if isNearSpawnOrigin(hrp) or isInPasetranDurga and isInPasetranDurga(hrp) then
+		resetBridge1StuckTimer()
+		return false
+	end
+	if not isNearBridge1Zone(hrp) then
+		resetBridge1StuckTimer()
+		return false
+	end
+
+	local now = os.clock()
+	local pos = hrp.Position
+	if state.bridge1StuckAnchorPos == nil or state.bridge1StuckSince == nil then
+		state.bridge1StuckAnchorPos = pos
+		state.bridge1StuckSince = now
+		return false
+	end
+
+	if (pos - state.bridge1StuckAnchorPos).Magnitude > BRIDGE1_STUCK_MOVE_THRESHOLD then
+		state.bridge1StuckAnchorPos = pos
+		state.bridge1StuckSince = now
+		return false
+	end
+
+	if (now - state.bridge1StuckSince) >= BRIDGE1_STUCK_SECONDS and (now - state.bridge1LastWarpClock) >= 2.0 then
+		resetBridge1StuckTimer()
+		state.bridge1LastWarpClock = now
+		state.triggeringBridge = false
+		state.emptyWaitStart = nil
+		local dest = BRIDGE1_STUCK_WARP_POS + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0)
+		pcall(function()
+			hrp.Anchored = false
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = CFrame.new(dest)
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+		end)
+		setStatusText(string.format("Terdiam 15d di Jembatan 1 -> TP (%.1f, %.1f, %.1f)", BRIDGE1_STUCK_WARP_POS.X, BRIDGE1_STUCK_WARP_POS.Y, BRIDGE1_STUCK_WARP_POS.Z))
+		pcall(function()
+			print(string.format("[BUTO][BRIDGE1-STUCK] Terdiam 15 detik di Jembatan 1 -> Teleport ke X: %.1f | Y: %.1f | Z: %.1f", BRIDGE1_STUCK_WARP_POS.X, BRIDGE1_STUCK_WARP_POS.Y, BRIDGE1_STUCK_WARP_POS.Z))
+		end)
+		return true
+	end
+
+	return false
+end
+
 local function disableBridgeChecksAfterDurgaDefeated()
 	state.bathariDurgaDefeated = true
 	state.spawnResetDoneForVisit = false
@@ -508,6 +581,7 @@ local function disableBridgeChecksAfterDurgaDefeated()
 	state.bridge1Stopped, state.bridge2Stopped = true, true
 	state.checkingBridgeId, state.triggeringBridge, state.emptyWaitStart = nil, false, nil
 	state.preparedSafePos = nil
+	resetBridge1StuckTimer()
 end
 
 local function resetBridgeRulesOnReturnToSpawn()
@@ -520,6 +594,7 @@ local function resetBridgeRulesOnReturnToSpawn()
 	state.bridge1Stopped, state.bridge2Stopped = false, false
 	state.checkingBridgeId, state.triggeringBridge, state.emptyWaitStart = nil, false, nil
 	state.preparedSafePos, state.lastGoodPos = nil, nil
+	resetBridge1StuckTimer()
 	resetChestRewardLock()
 end
 
@@ -642,7 +717,7 @@ local function getCurrentLocationName(hrp)
 	return ((hrp.Position - FIXED_BRIDGES.lawangKoriPos).Magnitude <= 140) and "Jembatan_16_LawangKori" or nil
 end
 
-local function isInPasetranDurga(hrp)
+function isInPasetranDurga(hrp)
 	if state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then return true end
 	if not hrp or not hrp.Parent then return false end
 	local now = os.clock()
@@ -1209,6 +1284,7 @@ local function getMyChar()
 	local hrp, hum = c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
 	if not hrp or not hum or hum.Health <= 0 then
 		state.witchGateHoldUntil = 0
+		resetBridge1StuckTimer()
 		releaseWitchGateAnchor(hrp)
 		return nil, nil, nil
 	end
@@ -1577,6 +1653,7 @@ end
 
 local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 	if state.bathariDurgaDefeated then return false end
+	if handleBridge1Stuck15s(hrp) then return true end
 	if state.mode ~= "dungeon hijau" or state.closed or not state.running or not hrp or not hum then return false end
 	if isInPasetranDurga(hrp) or (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") then setStatusText("Gapura_BathariDurga / PVP ON -> Cek jembatan 1 & 2 OFF."); return false end
 	if isAtLawangKori(hrp) then state.bridge1Stopped = true end
@@ -1657,6 +1734,7 @@ local function handleEmptyTargetWithDelay(char, hrp, hum, tool, dodged)
 		setStatusText(string.format("Bathari Durga kalah -> Skip cek jembatan 1 & 2%s", dodged and " | DODGE" or ""))
 		return false
 	end
+	if handleBridge1Stuck15s(hrp) then return true end
 	if updateWitchGateHold(hrp) then
 		setStatusText(string.format("Jembatan/Gerbang terbuka (anti jatuh)...%s", dodged and " | DODGE" or ""))
 		return false
@@ -1709,6 +1787,7 @@ end
 local function resetFarmRuntimeStates()
 	state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart, state.lastExpandedModel, state.lastHealth = false, nil, nil, nil, nil, nil
 	state.witchGateHoldUntil = 0
+	resetBridge1StuckTimer()
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	releaseWitchGateAnchor(hrp)
@@ -1730,6 +1809,7 @@ end
 local function clearFarmActiveState()
 	state.emptyWaitStart, state.activeModel, state.activePart, state.lastHealth = nil, nil, nil, nil
 	state.witchGateHoldUntil = 0
+	resetBridge1StuckTimer()
 	local char = player.Character
 	releaseWitchGateAnchor(char and char:FindFirstChild("HumanoidRootPart"))
 	updateHeightForTarget(nil); setCharacterCollisionForFarm(char, false); restoreExpandedHitboxes()
@@ -1874,6 +1954,7 @@ function scanBatchState.step(char, hrp, hum)
 	setCharacterCollisionForFarm(char, true)
 	stabilizeCharacterAntiFling(char, hrp, hum)
 	if handleSpawnOriginRules(hrp, hum) then return end
+	if handleBridge1Stuck15s(hrp) then return end
 	prepareSafePointBeforeLaunch(hrp, hum)
 
 	if state.lastHealth == nil then state.lastHealth = hum.Health end
@@ -1955,6 +2036,7 @@ local function switchMenuMode(newMode)
 	if state.closed or state.mode == newMode then return end
 	state.mode, state.emptyWaitStart, state.triggeringBridge = newMode, nil, false
 	state.witchGateHoldUntil = 0
+	resetBridge1StuckTimer()
 	scanBatchState.reset()
 	local char = player.Character
 	releaseWitchGateAnchor(char and char:FindFirstChild("HumanoidRootPart"))
@@ -2003,6 +2085,7 @@ bindClick(ui.closeBtn, function()
 	scanBatchState.reset()
 	state.closed, state.running, state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart, state.minimizedMode = true, false, false, nil, nil, nil, false
 	state.witchGateHoldUntil = 0
+	resetBridge1StuckTimer()
 	setCharacterCollisionForFarm(player.Character, false); restoreExpandedHitboxes()
 	if fps.enabled then app.applyFpsBoost(false) end
 	for _, conn in ipairs(collections.charConnections) do pcall(function() conn:Disconnect() end) end
@@ -2134,6 +2217,9 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 		setCharacterCollisionForFarm(char, true)
 		stabilizeCharacterAntiFling(char, hrp, hum)
 		if handleSpawnOriginRules(hrp, hum) then
+			return
+		end
+		if handleBridge1Stuck15s(hrp) then
 			return
 		end
 		prepareSafePointBeforeLaunch(hrp, hum)
@@ -2430,7 +2516,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Reset Durga Saat ke Spawn, Aturan Durga Kalah & Reset Spawn, Titik Aman Anti-Terpental/Jatuh, Console Log Koordinat/Lokasi/Stage/Spawn)")
+	print("[BUTO] Main Menu aktif (Reset Durga Saat ke Spawn, Aturan Durga Kalah & Reset Spawn, Titik Aman Anti-Terpental/Jatuh, Console Log Koordinat/Lokasi/Stage/Spawn, Anti-Stuck Jembatan 1 15d)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
