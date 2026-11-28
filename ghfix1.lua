@@ -1,9 +1,6 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip penuh (No Cutscene + Jeda 15d Saat Musuh Tersisa 0 + Save/Resume Titik OFF-ON)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Save/Resume Titik)...") end)
 
---------------------------------------------------------------------------------
--- 1. SERVICES & CORE REFERENCES
---------------------------------------------------------------------------------
 local Players, Workspace, Lighting, RunService, HttpService, ReplicatedStorage =
 	game:GetService("Players"), game:GetService("Workspace"), game:GetService("Lighting"),
 	game:GetService("RunService"), game:GetService("HttpService"), game:GetService("ReplicatedStorage")
@@ -14,9 +11,6 @@ local _, VirtualUser = pcall(function() return game:GetService("VirtualUser") en
 local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 15)
 
---------------------------------------------------------------------------------
--- 2. CONSTANTS, CONFIGURATION & STATE
---------------------------------------------------------------------------------
 local PANEL_W, MIN_H, MAX_H, TITLE_H, TAB_H, CARD_GAP, HDR_H, BTN_H, TXT_SZ = 210, 112, 520, 24, 24, 4, 16, 22, 11
 local JEMBATAN_1_LOCK_RADIUS = 2600
 local SPAWN_ORIGIN_POS = Vector3.new(0.0, 204.5, 0.0)
@@ -26,47 +20,24 @@ local BRIDGE1_STUCK_SECONDS = 15.0
 local BRIDGE1_STUCK_AREA_RADIUS = 180.0
 local BRIDGE1_STUCK_MOVE_THRESHOLD = 3.5
 
--- Konfigurasi Rute Waypoint Dungeon Hijau (34 Titik Berurutan)
-local WAYPOINT_SCAN_RADIUS = 200
+local WAYPOINT_SCAN_RADIUS = 135
 local WAYPOINT_ARRIVE_DIST = 22
 local WAYPOINT_CLEAR_DELAY = 3.5
 local ZERO_ENEMY_TELEPORT_DELAY = 15.0
 local SPAWN_RESUME_COOLDOWN = 1.5
 
 local DUNGEON_WAYPOINTS = {
-	Vector3.new(434.0, 220.2, -88.1),
-	Vector3.new(806.4, 239.3, 78.6),
-	Vector3.new(1209.5, 256.6, -98.9),
-	Vector3.new(1528.6, 282.6, -494.9),
-	Vector3.new(1489.0, 304.4, -902.0),
-	Vector3.new(1114.5, 351.8, -1183.1),
-	Vector3.new(721.3, 351.4, -1091.5),
-	Vector3.new(156.0, 380.6, -1434.8),
-	Vector3.new(-276.8, 397.6, -1311.9),
-	Vector3.new(-620.0, 449.3, -1533.3),
-	Vector3.new(-1008.4, 453.5, -1389.0),
-	Vector3.new(-1409.0, 471.9, -1600.0),
-	Vector3.new(-1717.4, 498.4, -1335.9),
-	Vector3.new(-1614.6, 524.5, -926.2),
-	Vector3.new(-1251.4, 577.3, -757.5),
-	Vector3.new(-884.6, 579.4, -892.2),
-	Vector3.new(-561.0, 616.4, -667.5),
-	Vector3.new(-360.5, 644.0, -215.8),
-	Vector3.new(-720.9, 667.4, -63.7),
-	Vector3.new(-1104.8, 692.1, -210.0),
-	Vector3.new(-1518.8, 716.1, -86.6),
-	Vector3.new(-1571.4, 822.4, 360.2),
-	Vector3.new(-1970.4, 793.4, 395.9),
-	Vector3.new(-2201.3, 789.9, 47.3),
-	Vector3.new(-1904.2, 740.4, -268.7),
-	Vector3.new(-933.7, 844.9, 529.4),
-	Vector3.new(-541.3, 874.3, 437.5),
-	Vector3.new(-217.6, 920.2, 608.4),
-	Vector3.new(-350.0, 925.3, 963.8),
-	Vector3.new(-741.6, 953.6, 902.9),
-	Vector3.new(-1143.4, 977.4, 983.6),
-	Vector3.new(-1534.0, 1032.6, 891.6),
-	Vector3.new(-1806.2, 1059.8, 1188.0),
+	Vector3.new(434.0, 220.2, -88.1), Vector3.new(806.4, 239.3, 78.6), Vector3.new(1209.5, 256.6, -98.9),
+	Vector3.new(1528.6, 282.6, -494.9), Vector3.new(1489.0, 304.4, -902.0), Vector3.new(1114.5, 351.8, -1183.1),
+	Vector3.new(721.3, 351.4, -1091.5), Vector3.new(156.0, 380.6, -1434.8), Vector3.new(-276.8, 397.6, -1311.9),
+	Vector3.new(-620.0, 449.3, -1533.3), Vector3.new(-1008.4, 453.5, -1389.0), Vector3.new(-1409.0, 471.9, -1600.0),
+	Vector3.new(-1717.4, 498.4, -1335.9), Vector3.new(-1614.6, 524.5, -926.2), Vector3.new(-1251.4, 577.3, -757.5),
+	Vector3.new(-884.6, 579.4, -892.2), Vector3.new(-561.0, 616.4, -667.5), Vector3.new(-360.5, 644.0, -215.8),
+	Vector3.new(-720.9, 667.4, -63.7), Vector3.new(-1104.8, 692.1, -210.0), Vector3.new(-1518.8, 716.1, -86.6),
+	Vector3.new(-1571.4, 822.4, 360.2), Vector3.new(-1970.4, 793.4, 395.9), Vector3.new(-2201.3, 789.9, 47.3),
+	Vector3.new(-1904.2, 740.4, -268.7), Vector3.new(-933.7, 844.9, 529.4), Vector3.new(-541.3, 874.3, 437.5),
+	Vector3.new(-217.6, 920.2, 608.4), Vector3.new(-350.0, 925.3, 963.8), Vector3.new(-741.6, 953.6, 902.9),
+	Vector3.new(-1143.4, 977.4, 983.6), Vector3.new(-1534.0, 1032.6, 891.6), Vector3.new(-1806.2, 1059.8, 1188.0),
 	Vector3.new(-1454.7, 1062.5, 1385.3),
 }
 
@@ -78,10 +49,9 @@ local cfg = {
 	autoUlt = true, ultCooldown = 1.5, ultKey = Enum.KeyCode.R,
 	enemyDetectRadius = 3500, bridgeRadius = 24, bridgeHumRadius = 260, bridgeDelay = 15,
 	expandHitbox = true, hitboxSize = Vector3.new(14, 18, 14),
-	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCooldown = 1.1, dodgeRadius = 22,
+	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCooldown = 1.1,
 	antiFling = true, maxLinearVel = 65, maxAngularVel = 12,
-	fallbackScanInterval = 3.0,
-	configFile = "ButoAutoFarm_Configs.json",
+	fallbackScanInterval = 3.0, configFile = "ButoAutoFarm_Configs.json",
 }
 
 local FIXED_BRIDGES = {
@@ -94,89 +64,62 @@ local FIXED_BRIDGES = {
 local KEYWORDS = {
 	veg = { "leaf", "leaves", "daun", "grass", "rumput", "bush", "semak", "foliage", "tree", "pohon", "plant", "tanaman", "vine", "fern", "flora", "weed", "moss", "lumut" },
 	visual = { "effect", "efek", "vfx", "aura", "glow", "spark", "smoke", "asap", "debris", "puing", "rock", "batu", "flower", "bunga", "petal", "kelopak", "cloud", "awan", "dust", "debu", "ember", "magic", "sihir", "shockwave", "ring", "beam", "trail", "particle" },
-	threat = { "arrow", "panah", "projectile", "bullet", "slash", "hitbox", "attack", "serangan", "aoe", "danger", "hazard", "wave", "beam", "slam" },
-	ult = { "ult", "ultimate", "special", "skill3", "skill_3", "skill4", "skill_4", "jurus" },
 	excluded = { "animrig", "anim_rig", "animationrig", "animation_rig", "rig_anim", "riganim", "riganimasi", "rig_animasi", "dummy", "viewmodel", "view_model", "previewrig", "preview_rig", "boneka latihan", "bonekalatihan", "boneka_latihan", "boneka", "latihan", "training dummy", "training_dummy", "trainingdummy", "practice dummy", "practice_dummy", "practicedummy", "punching bag", "punching_bag" },
 	durgaArea = { "gapura_batharidurga", "batharidurga", "gapura bathari durga", "gapura_bathari_durga", "gapurabatharidurga", "bathari durga", "bathari_durga", "pasetran durga", "pasetran_durga", "pasetrandurga", "pasetran", "durga" },
 	lawangKoriArea = { "jembatan_16_lawangkori", "lawangkori", "lawang kori", "lawang_kori" },
 }
 
 local routeState = {
-	index = 1,
-	savedIndex = 1,
-	lastVisitedIndex = 1,
-	clearedAt = nil,
-	zeroEnemyHoldStart = nil,
-	lastSpawnResumeClock = 0,
+	index = 1, savedIndex = 1, lastVisitedIndex = 1,
+	clearedAt = nil, zeroEnemyHoldStart = nil, lastSpawnResumeClock = 0,
 }
 
 local state = {
-	mode = "tengah",
-	running = false, closed = false, elapsed = 0, lastTick = nil, statusLine = "Status: Idle",
-	emptyWaitStart = nil, activeModel = nil, activePart = nil, triggeringBridge = false,
-	bridge1Stopped = false, bridge2Stopped = false, checkingBridgeId = nil,
+	mode = "tengah", running = false, closed = false, elapsed = 0, lastTick = nil,
+	statusLine = "Status: Idle", emptyWaitStart = nil, activeModel = nil, activePart = nil,
+	triggeringBridge = false, bridge1Stopped = false, bridge2Stopped = false, checkingBridgeId = nil,
 	lastSlotKey = 0, lastUlt = 0, lastDodge = 0, lastHealth = nil, lockedSlot1 = nil,
-	lastExpandedModel = nil, lastEnemyCache = 0, lastFallbackScan = 0,
-	lastUltCheck = 0, lastUltReady = false, cachedUltBtn = nil, cachedUltRemote = nil, lastHbDodge = 0,
-	selectedConfig = "Default", lastLocName = nil, lastLocLog = 0,
+	lastExpandedModel = nil, lastEnemyCache = 0, lastFallbackScan = 0, cachedUltRemote = nil,
+	lastHbDodge = 0, selectedConfig = "Default", lastLocName = nil, lastLocLog = 0,
 	pvpStatus = "UNKNOWN", prevPvpStatus = nil, pvpSource = "-", lastPvpLog = 0,
-	durgaDefeatedPvpOn = false, lastRewardText = "-", rewardHistory = {},
-	minimizedMode = false,
-	witchGateHoldUntil = 0,
-	bathariDurgaDefeated = false,
-	spawnResetDoneForVisit = false,
-	preparedSafePos = nil,
-	lastGoodPos = nil,
-	lastSafeSaveClock = 0,
-	lastSpawnResetClock = 0,
-	bridge1StuckAnchorPos = nil,
-	bridge1StuckSince = nil,
-	bridge1LastWarpClock = 0,
-	chestClaimedThisOpening = false,
-	lastRewardStamp = 0,
-	lastRecordedRewardNorm = "",
-	pendingRewardCandidate = nil,
-	pendingRewardObj = nil,
-	pendingRewardToken = 0,
-	lastAliveLocCacheClock = 0,
-	cachedAliveLocs = {},
-	lastGuiStagePoll = 0,
-	cachedGuiStage = nil,
-	cachedGuiS1 = nil,
-	collisionDisabledActive = false,
-}
-
-local fps = {
-	enabled = false, origShadows = nil, origFogEnd = nil, origFogStart = nil,
+	durgaDefeatedPvpOn = false, lastRewardText = "-", rewardHistory = {}, minimizedMode = false,
+	witchGateHoldUntil = 0, bathariDurgaDefeated = false, spawnResetDoneForVisit = false,
+	preparedSafePos = nil, lastGoodPos = nil, lastSafeSaveClock = 0,
+	bridge1StuckAnchorPos = nil, bridge1StuckSince = nil, bridge1LastWarpClock = 0,
+	chestClaimedThisOpening = false, lastRewardStamp = 0, lastRecordedRewardNorm = "",
+	pendingRewardCandidate = nil, pendingRewardObj = nil, pendingRewardToken = 0,
+	lastAliveLocCacheClock = 0, cachedAliveLocs = {}, lastGuiStagePoll = 0,
+	cachedGuiStage = nil, cachedGuiS1 = nil, collisionDisabledActive = false,
+	fpsEnabled = false, origShadows = nil, origFogEnd = nil, origFogStart = nil,
 	origDiff = nil, origSpec = nil, origTerrainDeco = nil, origWaterWave = nil, origWaterRefl = nil,
-	queue = {}, queueIdx = 1, workerRunning = false, hooked = false, effects = {}, veg = {}, mats = {},
-}
-
-local logState = {
-	pos = { lastPos = nil, lastPrint = 0, moveThreshold = 2.0, minInterval = 1.0, noCharLogged = false },
-	stage = { lastSignature = nil, lastPoll = 0 },
-	scanStage1 = { lastSignature = nil, lastPrint = 0, cooldown = 2.0 },
+	fpsQueue = {}, fpsQueueIdx = 1, fpsWorkerRunning = false,
+	logPosLast = nil, logPosPrint = 0, logNoChar = false,
+	logStageSig = nil, logStagePoll = 0, logS1Sig = nil, logS1Print = 0,
 }
 
 local collections = {
-	connections = {},
-	configListConnections = {},
-	charConnections = {},
-	subMenuControllers = {},
-	expandedPartsCache = {},
-	savedCharCollide = {},
-	cachedEnemyEntries = {},
-	trackedHumanoids = {},
+	connections = {}, configListConnections = {}, charConnections = {},
+	subMenuControllers = {}, expandedPartsCache = {}, savedCharCollide = {},
+	cachedEnemyEntries = {}, trackedHumanoids = {},
+	fpsEffects = {}, fpsVeg = {}, fpsMats = {},
 	hookedRewardObjects = setmetatable({}, { __mode = "k" }),
 	configsStore = { activeName = "Default", items = {} },
 }
 
-local ui = {}
-local app = {}
+local ui, app = {}, {}
 
---------------------------------------------------------------------------------
--- 3. SHARED UTILITIES & ZERO-ENEMY DELAY HELPER
---------------------------------------------------------------------------------
+local function getMyChar()
+	local c = player.Character
+	if not c then return nil, nil, nil end
+	local hrp, hum = c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum or hum.Health <= 0 then
+		state.witchGateHoldUntil, state.bridge1StuckAnchorPos, state.bridge1StuckSince = 0, nil, nil
+		if hrp and hrp.Parent then hrp.Anchored = false end
+		return nil, nil, nil
+	end
+	return c, hrp, hum
+end
+
 local function bindClick(btn, fn)
 	if not btn then return end
 	btn.Active = true
@@ -193,14 +136,9 @@ end
 local function hasKeyword(nameLower, list)
 	if not nameLower or nameLower == "" then return false end
 	for _, kw in ipairs(list) do
-		if string.find(nameLower, kw, 1, true) ~= nil then return true end
+		if string.find(nameLower, kw, 1, true) then return true end
 	end
 	return false
-end
-
-local function clampVec3Magnitude(vec, maxMag)
-	local mag = vec.Magnitude
-	return (mag > maxMag and mag > 0) and (vec.Unit * maxMag) or vec
 end
 
 local function formatDurationHMS(totalSec)
@@ -221,23 +159,17 @@ local function getRemainingDungeonEnemiesFromGui()
 end
 
 local function checkZeroEnemyTeleportPause(statusPrefix)
-	local sisaMusuh = getRemainingDungeonEnemiesFromGui()
-	if sisaMusuh == 0 then
+	if getRemainingDungeonEnemiesFromGui() == 0 then
 		local now = os.clock()
-		if routeState.zeroEnemyHoldStart == nil then
-			routeState.zeroEnemyHoldStart = now
-		end
+		routeState.zeroEnemyHoldStart = routeState.zeroEnemyHoldStart or now
 		local elapsed = now - routeState.zeroEnemyHoldStart
 		if elapsed < ZERO_ENEMY_TELEPORT_DELAY then
-			local remain = math.max(0.1, ZERO_ENEMY_TELEPORT_DELAY - elapsed)
-			local label = statusPrefix and (statusPrefix .. " | ") or ""
-			return true, string.format("%sMusuh tersisa 0 -> Jeda TP %.1fd", label, remain)
+			return true, string.format("%s%sMusuh tersisa 0 -> Jeda TP %.1fd", statusPrefix or "", statusPrefix and " | " or "", math.max(0.1, ZERO_ENEMY_TELEPORT_DELAY - elapsed))
 		end
 		return false, nil
-	else
-		routeState.zeroEnemyHoldStart = nil
-		return false, nil
 	end
+	routeState.zeroEnemyHoldStart = nil
+	return false, nil
 end
 
 local function tapPos(pos, allowBottomHud)
@@ -245,10 +177,7 @@ local function tapPos(pos, allowBottomHud)
 	local cam = Workspace.CurrentCamera
 	local vp = cam and cam.ViewportSize or Vector2.new(540, 960)
 	local maxY = allowBottomHud and math.max(120, vp.Y - 12) or math.max(120, math.min(vp.Y * 0.72, vp.Y - 120))
-	local targetPos = Vector2.new(
-		math.clamp(pos.X, 20, math.max(80, vp.X - 20)),
-		math.clamp(pos.Y, 40, maxY)
-	)
+	local targetPos = Vector2.new(math.clamp(pos.X, 20, math.max(80, vp.X - 20)), math.clamp(pos.Y, 40, maxY))
 	if VIM then
 		pcall(function()
 			VIM:SendMouseButtonEvent(targetPos.X, targetPos.Y, 0, true, game, 1)
@@ -262,53 +191,41 @@ end
 
 local function pressKeyCode(keyCode)
 	if not keyCode then return false end
-	local sent = false
 	if VIM then
-		pcall(function()
-			VIM:SendKeyEvent(true, keyCode, false, game)
-			sent = true
-		end)
-		task.delay(0.05, function()
-			pcall(function()
-				if VIM then VIM:SendKeyEvent(false, keyCode, false, game) end
-			end)
-		end)
+		pcall(function() VIM:SendKeyEvent(true, keyCode, false, game) end)
+		task.delay(0.05, function() pcall(function() if VIM then VIM:SendKeyEvent(false, keyCode, false, game) end end) end)
+		return true
 	end
-	if not sent and VirtualUser then
+	if VirtualUser then
 		pcall(function()
-			VirtualUser:CaptureController()
-			VirtualUser:SetKeyDown("r")
-			task.delay(0.05, function()
-				pcall(function() VirtualUser:SetKeyUp("r") end)
-			end)
-			sent = true
+			VirtualUser:CaptureController(); VirtualUser:SetKeyDown("r")
+			task.delay(0.05, function() pcall(function() VirtualUser:SetKeyUp("r") end) end)
 		end)
+		return true
 	end
-	return sent
+	return false
 end
 
---------------------------------------------------------------------------------
--- 4. UI CONSTRUCTION & LAYOUT HELPERS
---------------------------------------------------------------------------------
+-- UI Construction
 local function mountGui(screenGui)
-	local mounted = false
 	for _, parentTarget in ipairs({ playerGui, (typeof(gethui) == "function") and gethui() or nil, game:GetService("CoreGui") }) do
-		if parentTarget and not mounted then
+		if parentTarget then
+			local mounted = false
 			pcall(function()
 				local old = parentTarget:FindFirstChild("ButoAuto")
 				if old then old:Destroy() end
 				screenGui.Parent = parentTarget
-				if screenGui.Parent == parentTarget then mounted = true end
+				mounted = (screenGui.Parent == parentTarget)
 			end)
+			if mounted then return true end
 		end
 	end
-	return mounted
+	return false
 end
 
 ui.gui = Instance.new("ScreenGui")
 ui.gui.Name, ui.gui.ResetOnSpawn, ui.gui.IgnoreGuiInset, ui.gui.DisplayOrder, ui.gui.ZIndexBehavior, ui.gui.Enabled =
 	"ButoAuto", false, true, 2147483647, Enum.ZIndexBehavior.Sibling, true
-
 if not mountGui(ui.gui) then warn("[BUTO] Gagal mount ScreenGui.") return end
 
 local function addCorner(inst, radius)
@@ -365,7 +282,6 @@ ui.mainLayout.FillDirection, ui.mainLayout.Padding, ui.mainLayout.SortOrder, ui.
 local function makeCollapsibleCard(parent, titleText, expandedHeightPx, orderIdx, accentColor, defaultCollapsed)
 	local collapsedHeightPx, isCollapsed = HDR_H + 6, (defaultCollapsed == true)
 	local card, hdr, subMiniBtn, body = Instance.new("Frame"), Instance.new("TextLabel"), Instance.new("TextButton"), Instance.new("Frame")
-
 	card.Size, card.BackgroundColor3, card.BorderSizePixel, card.LayoutOrder, card.ClipsDescendants, card.ZIndex, card.Parent =
 		UDim2.new(1, -2, 0, isCollapsed and collapsedHeightPx or expandedHeightPx), Color3.fromRGB(34, 34, 45), 0, orderIdx, true, 12, parent
 	hdr.Size, hdr.BackgroundTransparency, hdr.TextColor3, hdr.Text, hdr.TextXAlignment, hdr.TextTruncate, hdr.Font, hdr.TextSize, hdr.ZIndex, hdr.Parent =
@@ -401,8 +317,9 @@ local function collapseAllSubMenus()
 end
 
 local function centerMainMenu()
-	if state.closed or not ui.frame or not ui.frame.Parent then return end
-	ui.frame.AnchorPoint, ui.frame.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0)
+	if not state.closed and ui.frame and ui.frame.Parent then
+		ui.frame.AnchorPoint, ui.frame.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0)
+	end
 end
 
 app.syncMainMenuHeight = function()
@@ -415,12 +332,11 @@ app.syncMainMenuHeight = function()
 		end
 	end
 	if visibleCount > 1 then totalH += (visibleCount - 1) * CARD_GAP end
-	ui.frame.AnchorPoint, ui.frame.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0)
+	centerMainMenu()
 	ui.frame.Size = UDim2.fromOffset(PANEL_W, math.clamp(contentTopY + 3 + totalH + 4, MIN_H, MAX_H))
 	ui.mainContent.CanvasSize = UDim2.new(0, 0, 0, totalH + 2)
 end
 
--- Cards: Auto Farm, FPS Boost, Config, Status & History Popup
 local _, controlHeightBody = makeCollapsibleCard(ui.mainContent, "AUTO FARM & ATAS", 72, 1, Color3.fromRGB(140, 215, 165), true)
 local row2Y = BTN_H + 3
 ui.toggleBtn, ui.hMinus, ui.hLabel, ui.hPlus = Instance.new("TextButton"), Instance.new("TextButton"), Instance.new("TextLabel"), Instance.new("TextButton")
@@ -473,7 +389,6 @@ ui.historyBtn.Size, ui.historyBtn.Position, ui.historyBtn.BackgroundColor3, ui.h
 	UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 0, 74), Color3.fromRGB(68, 92, 148), Color3.fromRGB(255, 255, 255), "History (0)", Enum.Font.SourceSansBold, TXT_SZ, true, 14, statusBody
 addCorner(ui.historyBtn, 3)
 
--- Floating Status Panel when Main Menu is minimized
 ui.miniStatusFrame, ui.miniStatusTitleBar, ui.miniStatusTitle, ui.miniStatusLabel =
 	Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel"), Instance.new("TextLabel")
 ui.miniStatusFrame.Name, ui.miniStatusFrame.Size, ui.miniStatusFrame.Position, ui.miniStatusFrame.AnchorPoint, ui.miniStatusFrame.BackgroundColor3, ui.miniStatusFrame.BorderSizePixel, ui.miniStatusFrame.Active, ui.miniStatusFrame.Visible, ui.miniStatusFrame.ZIndex, ui.miniStatusFrame.Parent =
@@ -504,8 +419,7 @@ addCorner(ui.historyFrame, 6); addCorner(ui.histTitleBar, 6); addCorner(ui.histC
 
 local function positionMinimizedStatusAndHistory()
 	if state.closed then return end
-	local cam = Workspace.CurrentCamera
-	local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
+	local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
 	local statusX = math.clamp(12, 4, math.max(4, vp.X - PANEL_W - 4))
 	local statusY = math.clamp(44, 4, math.max(4, vp.Y - ui.miniStatusFrame.Size.Y.Offset - 4))
 	ui.miniStatusFrame.Position = UDim2.fromOffset(statusX, statusY)
@@ -513,8 +427,7 @@ local function positionMinimizedStatusAndHistory()
 	local histX = statusX + PANEL_W + 8
 	local histY = statusY
 	if histX + PANEL_W > vp.X - 4 then
-		histX = statusX
-		histY = math.min(math.max(4, vp.Y - ui.historyFrame.Size.Y.Offset - 4), statusY + ui.miniStatusFrame.Size.Y.Offset + 6)
+		histX, histY = statusX, math.min(math.max(4, vp.Y - ui.historyFrame.Size.Y.Offset - 4), statusY + ui.miniStatusFrame.Size.Y.Offset + 6)
 	end
 	ui.historyFrame.Position = UDim2.fromOffset(math.floor(histX), math.floor(histY))
 end
@@ -522,9 +435,6 @@ end
 app.syncMainMenuHeight()
 centerMainMenu()
 
---------------------------------------------------------------------------------
--- 5. UI STATE SYNCHRONIZATION & TELEMETRY
---------------------------------------------------------------------------------
 local function syncMenuTabsUI()
 	local isGreen = (state.mode == "dungeon hijau")
 	ui.menuDungeonHijauBtn.BackgroundColor3, ui.menuDungeonHijauBtn.TextColor3 =
@@ -540,14 +450,14 @@ end
 local function syncFpsBoostButton()
 	if ui.fpsBoostBtn and ui.fpsBoostBtn.Parent then
 		ui.fpsBoostBtn.Text, ui.fpsBoostBtn.BackgroundColor3 =
-			fps.enabled and "FPS BOOST: ON" or "FPS BOOST: OFF", fps.enabled and Color3.fromRGB(35, 155, 105) or Color3.fromRGB(55, 62, 86)
+			state.fpsEnabled and "FPS BOOST: ON" or "FPS BOOST: OFF", state.fpsEnabled and Color3.fromRGB(35, 155, 105) or Color3.fromRGB(55, 62, 86)
 	end
 end
 
 local function updateFarmDurationTracker()
 	local now = os.clock()
 	if state.running and not state.closed then
-		if state.lastTick ~= nil then state.elapsed += math.max(0, now - state.lastTick) end
+		if state.lastTick then state.elapsed += math.max(0, now - state.lastTick) end
 		state.lastTick = now
 	else
 		state.lastTick = nil
@@ -558,14 +468,14 @@ app.renderStatusPanel = function()
 	if state.closed then return end
 	updateFarmDurationTracker()
 	local pvpText = (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") and "ON (PVP->andariwxyz)" or tostring(state.pvpStatus or "UNKNOWN")
-	local formattedText = string.format("Menu: %s\nPVP: %s\nHadiah: %s\n%s\nDurasi: %s", state.mode, pvpText, tostring(state.lastRewardText or "-"), state.statusLine, formatDurationHMS(state.elapsed))
-	if ui.infoLabel and ui.infoLabel.Parent then ui.infoLabel.Text = formattedText end
-	if ui.miniStatusLabel and ui.miniStatusLabel.Parent then ui.miniStatusLabel.Text = formattedText end
+	local txt = string.format("Menu: %s\nPVP: %s\nHadiah: %s\n%s\nDurasi: %s", state.mode, pvpText, tostring(state.lastRewardText or "-"), state.statusLine, formatDurationHMS(state.elapsed))
+	if ui.infoLabel and ui.infoLabel.Parent then ui.infoLabel.Text = txt end
+	if ui.miniStatusLabel and ui.miniStatusLabel.Parent then ui.miniStatusLabel.Text = txt end
 end
 
 local function setStatusText(txt)
 	if type(txt) == "string" and txt ~= "" then state.statusLine = txt end
-	if app.renderStatusPanel then app.renderStatusPanel() end
+	app.renderStatusPanel()
 end
 
 app.refreshHistoryMenuUI = function()
@@ -575,41 +485,26 @@ app.refreshHistoryMenuUI = function()
 	end
 	local count = #state.rewardHistory
 	for idx = count, 1, -1 do
-		local entry, itemRow, lbl = state.rewardHistory[idx], Instance.new("Frame"), Instance.new("TextLabel")
-		itemRow.Size, itemRow.BackgroundColor3, itemRow.BorderSizePixel, itemRow.LayoutOrder, itemRow.ZIndex, itemRow.Parent =
+		local entry, row, lbl = state.rewardHistory[idx], Instance.new("Frame"), Instance.new("TextLabel")
+		row.Size, row.BackgroundColor3, row.BorderSizePixel, row.LayoutOrder, row.ZIndex, row.Parent =
 			UDim2.new(1, -4, 0, 26), Color3.fromRGB(40, 40, 54), 0, (count - idx) + 1, 22, ui.historyScroll
-		addCorner(itemRow, 3)
+		addCorner(row, 3)
 		lbl.Size, lbl.Position, lbl.BackgroundTransparency, lbl.TextColor3, lbl.TextXAlignment, lbl.TextWrapped, lbl.Font, lbl.TextSize, lbl.Text, lbl.ZIndex, lbl.Parent =
-			UDim2.new(1, -6, 1, 0), UDim2.new(0, 3, 0, 0), 1, Color3.fromRGB(240, 240, 248), Enum.TextXAlignment.Left, true, Enum.Font.SourceSans, TXT_SZ, string.format("#%d [%s] %s", idx, tostring(entry.time), tostring(entry.text)), 23, itemRow
+			UDim2.new(1, -6, 1, 0), UDim2.new(0, 3, 0, 0), 1, Color3.fromRGB(240, 240, 248), Enum.TextXAlignment.Left, true, Enum.Font.SourceSans, TXT_SZ, string.format("#%d [%s] %s", idx, tostring(entry.time), tostring(entry.text)), 23, row
 	end
 	ui.historyScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(0, count * 29))
 end
 
---------------------------------------------------------------------------------
--- 6. ZONE, BRIDGE, DURGA DEFEATED & SPAWN RESET RULES
---------------------------------------------------------------------------------
+-- Zone, Bridge & Waypoint State
 local function resetDungeonRoute(startIndex, resetProgress)
 	local idx = math.clamp(startIndex or 1, 1, #DUNGEON_WAYPOINTS)
-	routeState.index = idx
-	routeState.clearedAt = nil
-	routeState.zeroEnemyHoldStart = nil
-	if resetProgress then
-		routeState.lastVisitedIndex = idx
-		routeState.savedIndex = idx
-	end
+	routeState.index, routeState.clearedAt, routeState.zeroEnemyHoldStart = idx, nil, nil
+	if resetProgress then routeState.lastVisitedIndex, routeState.savedIndex = idx, idx end
 end
 
 local function saveCurrentWaypointProgress()
 	local idx = math.clamp(routeState.index or routeState.lastVisitedIndex or routeState.savedIndex or 1, 1, #DUNGEON_WAYPOINTS)
-	routeState.savedIndex = idx
-	routeState.lastVisitedIndex = idx
-	routeState.clearedAt = nil
-	routeState.zeroEnemyHoldStart = nil
-end
-
-local function resetBridge1StuckTimer()
-	state.bridge1StuckAnchorPos = nil
-	state.bridge1StuckSince = nil
+	routeState.savedIndex, routeState.lastVisitedIndex, routeState.clearedAt, routeState.zeroEnemyHoldStart = idx, idx, nil, nil
 end
 
 local function resetChestRewardLock()
@@ -618,87 +513,22 @@ local function resetChestRewardLock()
 end
 
 local function isNearSpawnOrigin(hrp)
-	if not hrp or not hrp.Parent then return false end
-	return (hrp.Position - SPAWN_ORIGIN_POS).Magnitude <= SPAWN_TRIGGER_RADIUS
-end
-
-local function isNearBridge1Zone(hrp)
-	if not hrp or not hrp.Parent then return false end
-	local pos = hrp.Position
-	local b1Pos = FIXED_BRIDGES[1] and FIXED_BRIDGES[1].pos
-	if b1Pos and (pos - b1Pos).Magnitude <= BRIDGE1_STUCK_AREA_RADIUS then return true end
-	if (pos - BRIDGE1_STUCK_WARP_POS).Magnitude <= BRIDGE1_STUCK_AREA_RADIUS then return true end
-	return (state.checkingBridgeId == 1)
-end
-
-local function handleBridge1Stuck15s(hrp)
-	if state.closed or not state.running or state.bathariDurgaDefeated or not hrp or not hrp.Parent then
-		resetBridge1StuckTimer()
-		return false
-	end
-	if isNearSpawnOrigin(hrp) or (isInPasetranDurga and isInPasetranDurga(hrp)) then
-		resetBridge1StuckTimer()
-		return false
-	end
-	if not isNearBridge1Zone(hrp) then
-		resetBridge1StuckTimer()
-		return false
-	end
-
-	local now = os.clock()
-	local pos = hrp.Position
-	if state.bridge1StuckAnchorPos == nil or state.bridge1StuckSince == nil then
-		state.bridge1StuckAnchorPos = pos
-		state.bridge1StuckSince = now
-		return false
-	end
-
-	if (pos - state.bridge1StuckAnchorPos).Magnitude > BRIDGE1_STUCK_MOVE_THRESHOLD then
-		state.bridge1StuckAnchorPos = pos
-		state.bridge1StuckSince = now
-		return false
-	end
-
-	if (now - state.bridge1StuckSince) >= BRIDGE1_STUCK_SECONDS and (now - state.bridge1LastWarpClock) >= 2.0 then
-		resetBridge1StuckTimer()
-		state.bridge1LastWarpClock = now
-		state.triggeringBridge = false
-		state.emptyWaitStart = nil
-		local dest = BRIDGE1_STUCK_WARP_POS + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0)
-		hrp.Anchored = false
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.new(dest)
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		setStatusText(string.format("Terdiam 15d di Jembatan 1 -> TP (%.1f, %.1f, %.1f)", BRIDGE1_STUCK_WARP_POS.X, BRIDGE1_STUCK_WARP_POS.Y, BRIDGE1_STUCK_WARP_POS.Z))
-		return true
-	end
-
-	return false
+	return hrp and hrp.Parent and (hrp.Position - SPAWN_ORIGIN_POS).Magnitude <= SPAWN_TRIGGER_RADIUS
 end
 
 local function disableBridgeChecksAfterDurgaDefeated()
-	state.bathariDurgaDefeated = true
-	state.spawnResetDoneForVisit = false
-	FIXED_BRIDGES.pasetranDurgaReached = true
-	state.bridge1Stopped, state.bridge2Stopped = true, true
-	state.checkingBridgeId, state.triggeringBridge, state.emptyWaitStart = nil, false, nil
-	state.preparedSafePos = nil
-	resetBridge1StuckTimer()
+	state.bathariDurgaDefeated, state.spawnResetDoneForVisit = true, false
+	FIXED_BRIDGES.pasetranDurgaReached, state.bridge1Stopped, state.bridge2Stopped = true, true, true
+	state.checkingBridgeId, state.triggeringBridge, state.emptyWaitStart, state.preparedSafePos = nil, false, nil, nil
+	state.bridge1StuckAnchorPos, state.bridge1StuckSince = nil, nil
 end
 
 local function resetBridgeRulesOnReturnToSpawn()
-	state.bathariDurgaDefeated = false
-	state.durgaDefeatedPvpOn = false
-	FIXED_BRIDGES.pasetranDurgaReached = false
-	FIXED_BRIDGES.lawangKoriReached = false
-	FIXED_BRIDGES.lastDurgaCheck = 0
-	state.lastLocName = nil
-	state.bridge1Stopped, state.bridge2Stopped = false, false
+	state.bathariDurgaDefeated, state.durgaDefeatedPvpOn = false, false
+	FIXED_BRIDGES.pasetranDurgaReached, FIXED_BRIDGES.lawangKoriReached, FIXED_BRIDGES.lastDurgaCheck = false, false, 0
+	state.lastLocName, state.bridge1Stopped, state.bridge2Stopped = nil, false, false
 	state.checkingBridgeId, state.triggeringBridge, state.emptyWaitStart = nil, false, nil
-	state.preparedSafePos, state.lastGoodPos = nil, nil
-	resetBridge1StuckTimer()
+	state.preparedSafePos, state.lastGoodPos, state.bridge1StuckAnchorPos, state.bridge1StuckSince = nil, nil, nil, nil
 	resetChestRewardLock()
 end
 
@@ -708,17 +538,9 @@ local function lockLawangKoriReached()
 	if state.checkingBridgeId == 1 then state.checkingBridgeId, state.triggeringBridge = nil, false end
 end
 
-local function lockDurgaReachedPermanent()
-	disableBridgeChecksAfterDurgaDefeated()
-end
-
-local function resetDurgaBridgeRules()
-	resetBridgeRulesOnReturnToSpawn()
-end
-
 local function isAtLawangKori(hrp)
 	if state.bathariDurgaDefeated then return false end
-	if FIXED_BRIDGES.lawangKoriReached then state.bridge1Stopped = true return true end
+	if FIXED_BRIDGES.lawangKoriReached then state.bridge1Stopped = true; return true end
 	if (state.lastLocName and hasKeyword(state.lastLocName:lower(), KEYWORDS.lawangKoriArea)) or (hrp and hrp.Parent and (hrp.Position - FIXED_BRIDGES.lawangKoriPos).Magnitude <= 140) then
 		lockLawangKoriReached()
 		return true
@@ -727,13 +549,10 @@ local function isAtLawangKori(hrp)
 end
 
 local function findAliveDurgaModelNear(hrp, maxDist)
-	local myPos = (hrp and hrp.Parent) and hrp.Position or nil
-	local limit = maxDist or 600
+	local myPos, limit = (hrp and hrp.Parent) and hrp.Position or nil, maxDist or 600
 	for _, entry in ipairs(collections.cachedEnemyEntries) do
 		if entry.isDurga and entry.model and entry.model.Parent and entry.hum and entry.hum.Health > 0 and entry.root then
-			if not myPos or (myPos - entry.root.Position).Magnitude <= limit then
-				return entry.model, entry.root, entry.hum
-			end
+			if not myPos or (myPos - entry.root.Position).Magnitude <= limit then return entry.model, entry.root, entry.hum end
 		end
 	end
 	for _, child in ipairs(Workspace:GetChildren()) do
@@ -741,9 +560,7 @@ local function findAliveDurgaModelNear(hrp, maxDist)
 			local hum = child:FindFirstChildOfClass("Humanoid") or child:FindFirstChildWhichIsA("Humanoid", true)
 			if hum and hum.Health > 0 then
 				local root = child:FindFirstChild("HumanoidRootPart") or child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")
-				if root and (not myPos or (myPos - root.Position).Magnitude <= limit) then
-					return child, root, hum
-				end
+				if root and (not myPos or (myPos - root.Position).Magnitude <= limit) then return child, root, hum end
 			end
 		end
 	end
@@ -753,30 +570,14 @@ end
 local function isNearOrAtDurgaLocation(hrp)
 	if state.lastLocName and hasKeyword(state.lastLocName:lower(), KEYWORDS.durgaArea) then return true end
 	if hrp and hrp.Parent then
-		local myPos = hrp.Position
 		for _, child in ipairs(Workspace:GetChildren()) do
 			if child ~= player.Character and hasKeyword(child.Name:lower(), KEYWORDS.durgaArea) then
-				local targetPart = child:IsA("BasePart") and child or (child:IsA("Model") and (child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")) or nil)
-				if targetPart and (myPos - targetPart.Position).Magnitude <= 160 then return true end
+				local p = child:IsA("BasePart") and child or (child:IsA("Model") and (child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")) or nil)
+				if p and (hrp.Position - p.Position).Magnitude <= 160 then return true end
 			end
 		end
 	end
 	return false
-end
-
-local function checkAndMarkBathariDurgaDefeated(hrp, targetModel)
-	if state.spawnResetDoneForVisit or isNearSpawnOrigin(hrp) then
-		resetBridgeRulesOnReturnToSpawn()
-		return false
-	end
-	if targetModel and hasKeyword(targetModel.Name:lower(), KEYWORDS.durgaArea) then
-		local tHum = targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true)
-		if not tHum or tHum.Health <= 0 then
-			disableBridgeChecksAfterDurgaDefeated()
-			return true
-		end
-	end
-	return state.bathariDurgaDefeated
 end
 
 local function parsePvpFlagFromValue(val)
@@ -816,14 +617,11 @@ local function logPvpStatusIfChanged(force)
 	if force or status ~= state.pvpStatus or src ~= state.pvpSource then
 		local prev = state.pvpStatus
 		state.prevPvpStatus, state.pvpStatus, state.pvpSource, state.lastPvpLog = prev, status, src, now
-		local char = player.Character
-		local hrp = char and char:FindFirstChild("HumanoidRootPart")
-		if isNearSpawnOrigin(hrp) then
-			resetBridgeRulesOnReturnToSpawn()
-		elseif status == "OFF" and (prev == "ON" or state.durgaDefeatedPvpOn or state.bathariDurgaDefeated) then
+		local _, hrp = getMyChar()
+		if isNearSpawnOrigin(hrp) or (status == "OFF" and (prev == "ON" or state.durgaDefeatedPvpOn or state.bathariDurgaDefeated)) then
 			resetBridgeRulesOnReturnToSpawn()
 		end
-		if app.renderStatusPanel then app.renderStatusPanel() end
+		app.renderStatusPanel()
 	end
 end
 
@@ -836,37 +634,27 @@ local function getCurrentLocationName(hrp)
 end
 
 function isInPasetranDurga(hrp)
-	if findAliveDurgaModelNear(hrp, 600) then
-		state.bathariDurgaDefeated = false
-		return false
-	end
+	if findAliveDurgaModelNear(hrp, 600) then state.bathariDurgaDefeated = false; return false end
 	if state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then return true end
 	if not hrp or not hrp.Parent then return false end
 	local now = os.clock()
 	if (now - (FIXED_BRIDGES.lastDurgaCheck or 0)) < 1.5 and FIXED_BRIDGES.pasetranDurgaReached then return true end
 	FIXED_BRIDGES.lastDurgaCheck = now
-	if isNearOrAtDurgaLocation(hrp) then
-		disableBridgeChecksAfterDurgaDefeated()
-		return true
-	end
+	if isNearOrAtDurgaLocation(hrp) then disableBridgeChecksAfterDurgaDefeated(); return true end
 	return false
 end
 
 local function hasEnemyNearBridge1()
-	if state.bathariDurgaDefeated then return false, nil end
+	if state.bathariDurgaDefeated then return false end
 	local b1Pos = FIXED_BRIDGES[1] and FIXED_BRIDGES[1].pos
-	if not b1Pos or not app.collectAllAliveEnemyLocations then return false, nil end
+	if not b1Pos or not app.collectAllAliveEnemyLocations then return false end
 	for _, item in ipairs(app.collectAllAliveEnemyLocations()) do
-		if item.pos and (item.pos - b1Pos).Magnitude <= JEMBATAN_1_LOCK_RADIUS then
-			return true, item
-		end
+		if item.pos and (item.pos - b1Pos).Magnitude <= JEMBATAN_1_LOCK_RADIUS then return true end
 	end
-	return false, nil
+	return false
 end
 
---------------------------------------------------------------------------------
--- 7. CHEST REWARD LISTENER
---------------------------------------------------------------------------------
+-- Chest Reward Listener
 local function isInsideDurgaChestGui(obj)
 	if not obj or not obj.Parent or obj == ui.gui or obj:IsDescendantOf(ui.gui) then return false end
 	local anc = obj.Parent
@@ -884,35 +672,21 @@ end
 
 local function isValidChestReward(rawText)
 	local clean = tostring(rawText or ""):gsub("^%s+", ""):gsub("%s+$", "")
-	if clean == "" or #clean > 36 then return nil end
-	if string.find(clean, "·", 1, true) or string.find(clean, "|", 1, true) or string.find(clean, "/", 1, true) or string.find(clean, "\n", 1, true) then
-		return nil
-	end
+	if clean == "" or #clean > 36 or string.find(clean, "[·|/\n]") then return nil end
 	local low = clean:lower()
 	if string.find(low, "pemenang", 1, true) or string.find(low, "putaran gratis", 1, true)
 		or string.find(low, "untuk mendapatkan", 1, true) or string.find(low, "peti anugerah", 1, true)
 		or string.find(low, "takdir harta", 1, true) or string.find(low, "tersimpan di data peran", 1, true)
 		or string.find(low, "@", 1, true)
 	then return nil end
-
-	if low == "joran naga geni" or low == "joran naga negi"
-		or string.match(low, "^joran%s*naga%s*geni%s*%(?1x?%)?$")
-		or string.match(low, "^1x%s*joran%s*naga%s*geni$")
-	then
+	if low == "joran naga geni" or low == "joran naga negi" or string.match(low, "^joran%s*naga%s*geni%s*%(?1x?%)?$") or string.match(low, "^1x%s*joran%s*naga%s*geni$") then
 		return "Joran Naga Geni", true
 	end
-
-	local multA = string.match(low, "^putaran%s*peran%s*([1-5])%s*x$")
-		or string.match(low, "^putaran%s*peran%s*x%s*([1-5])$")
-		or string.match(low, "^putaran%s*peran%s*%(([1-5])x?%)$")
+	local multA = string.match(low, "^putaran%s*peran%s*([1-5])%s*x$") or string.match(low, "^putaran%s*peran%s*x%s*([1-5])$") or string.match(low, "^putaran%s*peran%s*%(([1-5])x?%)$")
 	if multA then return string.format("Putaran Peran %sx", multA), true end
-
 	local multB = string.match(low, "^([1-5])%s*x%s*putaran%s*peran$") or string.match(low, "^x%s*([1-5])%s*putaran%s*peran$")
 	if multB then return string.format("Putaran Peran %sx", multB), true end
-
-	if low == "putaran peran" then
-		return "Putaran Peran", false
-	end
+	if low == "putaran peran" then return "Putaran Peran", false end
 	return nil
 end
 
@@ -936,14 +710,13 @@ local function commitRewardObtained(finalText)
 	if state.chestClaimedThisOpening or not finalText then return end
 	local low, now = finalText:lower(), os.clock()
 	if low == state.lastRecordedRewardNorm and (now - state.lastRewardStamp) < 3.0 then return end
-
 	state.chestClaimedThisOpening, state.lastRecordedRewardNorm, state.lastRewardStamp, state.lastRewardText = true, low, now, finalText
 	state.pendingRewardCandidate, state.pendingRewardObj = nil, nil
 	table.insert(state.rewardHistory, { time = os.date("%H:%M:%S"), text = finalText })
 	if #state.rewardHistory > 50 then table.remove(state.rewardHistory, 1) end
 	if ui.historyBtn and ui.historyBtn.Parent then ui.historyBtn.Text = string.format("History (%d)", #state.rewardHistory) end
-	if ui.historyFrame.Visible and app.refreshHistoryMenuUI then app.refreshHistoryMenuUI() end
-	if app.renderStatusPanel then app.renderStatusPanel() end
+	if ui.historyFrame.Visible then app.refreshHistoryMenuUI() end
+	app.renderStatusPanel()
 end
 
 local function recordRewardObtained(rewardText, sourceObj)
@@ -951,10 +724,8 @@ local function recordRewardObtained(rewardText, sourceObj)
 	local extracted, isComplete = isValidChestReward(rewardText)
 	if not extracted then return end
 	if not isComplete and extracted == "Putaran Peran" then
-		local sibMult = findSiblingMultiplier(sourceObj)
-		if sibMult then
-			extracted, isComplete = string.format("Putaran Peran %sx", sibMult), true
-		end
+		local m = findSiblingMultiplier(sourceObj)
+		if m then extracted = string.format("Putaran Peran %sx", m) end
 	end
 	state.pendingRewardCandidate, state.pendingRewardObj = extracted, sourceObj
 	state.pendingRewardToken += 1
@@ -963,44 +734,42 @@ local function recordRewardObtained(rewardText, sourceObj)
 		if state.closed or state.chestClaimedThisOpening or myToken ~= state.pendingRewardToken then return end
 		local finalText = state.pendingRewardCandidate
 		if finalText == "Putaran Peran" then
-			local sibMult = findSiblingMultiplier(state.pendingRewardObj)
-			finalText = sibMult and string.format("Putaran Peran %sx", sibMult) or "Putaran Peran 1x"
+			local m = findSiblingMultiplier(state.pendingRewardObj)
+			finalText = m and string.format("Putaran Peran %sx", m) or "Putaran Peran 1x"
 		end
 		commitRewardObtained(finalText)
 	end)
 end
 
 local function hookRewardListeners()
-	local function checkObjForReward(obj)
-		if not obj or state.closed or state.chestClaimedThisOpening or obj == ui.gui or obj:IsDescendantOf(ui.gui) then return end
-		if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible and isInsideDurgaChestGui(obj) then
-			recordRewardObtained(obj.Text, obj)
+	local function checkObj(obj)
+		if obj and not state.closed and not state.chestClaimedThisOpening and obj ~= ui.gui and not obj:IsDescendantOf(ui.gui) then
+			if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible and isInsideDurgaChestGui(obj) then recordRewardObtained(obj.Text, obj) end
 		end
 	end
-	local function attachToChestObject(desc)
+	local function attach(desc)
 		if not desc or state.closed or desc == ui.gui or desc:IsDescendantOf(ui.gui) then return end
 		if isInsideDurgaChestGui(desc) and (desc:IsA("GuiObject") or desc:IsA("ScreenGui")) then
 			if desc:IsA("GuiObject") then
 				table.insert(collections.connections, desc:GetPropertyChangedSignal("Visible"):Connect(function()
-					if not desc.Visible then resetChestRewardLock() elseif desc:IsA("TextLabel") or desc:IsA("TextButton") then checkObjForReward(desc) end
+					if not desc.Visible then resetChestRewardLock() elseif desc:IsA("TextLabel") or desc:IsA("TextButton") then checkObj(desc) end
 				end))
 			end
-			table.insert(collections.connections, desc.AncestryChanged:Connect(function(_, parent) if not parent then resetChestRewardLock() end end))
+			table.insert(collections.connections, desc.AncestryChanged:Connect(function(_, p) if not p then resetChestRewardLock() end end))
 		end
-		if not (desc:IsA("TextLabel") or desc:IsA("TextButton")) or not isInsideDurgaChestGui(desc) or collections.hookedRewardObjects[desc] then return end
-		collections.hookedRewardObjects[desc] = true
-		task.defer(function() checkObjForReward(desc) end)
-		table.insert(collections.connections, desc:GetPropertyChangedSignal("Text"):Connect(function() checkObjForReward(desc) end))
+		if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and isInsideDurgaChestGui(desc) and not collections.hookedRewardObjects[desc] then
+			collections.hookedRewardObjects[desc] = true
+			task.defer(function() checkObj(desc) end)
+			table.insert(collections.connections, desc:GetPropertyChangedSignal("Text"):Connect(function() checkObj(desc) end))
+		end
 	end
 	if playerGui then
-		for _, desc in ipairs(playerGui:GetDescendants()) do attachToChestObject(desc) end
-		table.insert(collections.connections, playerGui.DescendantAdded:Connect(function(desc) if not state.closed then attachToChestObject(desc) end end))
+		for _, desc in ipairs(playerGui:GetDescendants()) do attach(desc) end
+		table.insert(collections.connections, playerGui.DescendantAdded:Connect(function(desc) if not state.closed then attach(desc) end end))
 	end
 end
 
---------------------------------------------------------------------------------
--- 8. FPS BOOST & VISUAL OPTIMIZER
---------------------------------------------------------------------------------
+-- FPS Boost
 local function isProtectedGameplayObject(inst)
 	return not inst or inst == ui.gui or inst:IsDescendantOf(ui.gui)
 		or (player.Character and (inst == player.Character or inst:IsDescendantOf(player.Character)))
@@ -1009,151 +778,132 @@ end
 
 local function isVegetationOrUselessVisualPart(inst)
 	if not inst or not inst:IsA("BasePart") or isProtectedGameplayObject(inst) then return false end
-	local n = inst.Name:lower()
-	if hasKeyword(n, KEYWORDS.veg) or hasKeyword(n, KEYWORDS.visual) then return true end
+	if hasKeyword(inst.Name:lower(), KEYWORDS.veg) or hasKeyword(inst.Name:lower(), KEYWORDS.visual) then return true end
 	local anc, depth = inst.Parent, 0
 	while anc and anc ~= Workspace and depth < 4 do
-		local an = anc.Name:lower()
-		if hasKeyword(an, KEYWORDS.veg) or hasKeyword(an, KEYWORDS.visual) then return true end
+		if hasKeyword(anc.Name:lower(), KEYWORDS.veg) or hasKeyword(anc.Name:lower(), KEYWORDS.visual) then return true end
 		anc, depth = anc.Parent, depth + 1
 	end
 	return false
 end
 
-local function hideVisualPart(inst, hideFull)
-	if not inst or not inst.Parent or not inst:IsA("BasePart") then return end
-	if fps.veg[inst] == nil then
-		fps.veg[inst] = { localMod = inst.LocalTransparencyModifier, canCollide = inst.CanCollide, castShadow = inst.CastShadow, transparency = inst.Transparency }
-	end
-	inst.CastShadow = false
-	if hideFull then inst.LocalTransparencyModifier, inst.Transparency, inst.CanCollide = 1, 1, false end
-end
-
-local function simplifyPartMaterial(inst)
-	if not inst or not inst.Parent or not inst:IsA("BasePart") or isProtectedGameplayObject(inst) then return end
-	if fps.mats[inst] == nil then fps.mats[inst] = { material = inst.Material, reflectance = inst.Reflectance, castShadow = inst.CastShadow } end
-	inst.CastShadow, inst.Reflectance = false, 0
-	if inst.Material ~= Enum.Material.SmoothPlastic and inst.Material ~= Enum.Material.Neon then inst.Material = Enum.Material.SmoothPlastic end
-end
-
-local function applyTerrainBoost(enabled)
-	local terrain = Workspace:FindFirstChildOfClass("Terrain")
-	if not terrain then return end
-	if enabled then
-		if fps.origTerrainDeco == nil then
-			fps.origTerrainDeco, fps.origWaterWave, fps.origWaterRefl = terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance
-		end
-		terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance = false, 0, 0
-	else
-		if fps.origTerrainDeco ~= nil then terrain.Decoration = fps.origTerrainDeco end
-		if fps.origWaterWave ~= nil then terrain.WaterWaveSize = fps.origWaterWave end
-		if fps.origWaterRefl ~= nil then terrain.WaterReflectance = fps.origWaterRefl end
-	end
-end
-
 local function optimizeVisualInstance(inst)
 	if not inst or not inst.Parent or inst:IsDescendantOf(ui.gui) then return end
 	if inst:IsA("Atmosphere") then
-		if fps.effects[inst] == nil then fps.effects[inst] = { kind = "atmosphere", density = inst.Density } end
+		if collections.fpsEffects[inst] == nil then collections.fpsEffects[inst] = { kind = "atmosphere", density = inst.Density } end
 		inst.Density = 0
 	elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Fire") or inst:IsA("Smoke") or inst:IsA("Sparkles") or inst:IsA("SelectionBox") or inst:IsA("Highlight") or inst:IsA("PostEffect") or inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
-		if fps.effects[inst] == nil then fps.effects[inst] = { kind = "enabled", enabled = inst.Enabled } end
+		if collections.fpsEffects[inst] == nil then collections.fpsEffects[inst] = { kind = "enabled", enabled = inst.Enabled } end
 		inst.Enabled = false
 	elseif (inst:IsA("BillboardGui") or inst:IsA("SurfaceGui")) and not isProtectedGameplayObject(inst) then
-		if fps.effects[inst] == nil then fps.effects[inst] = { kind = "enabled", enabled = inst.Enabled } end
+		if collections.fpsEffects[inst] == nil then collections.fpsEffects[inst] = { kind = "enabled", enabled = inst.Enabled } end
 		inst.Enabled = false
 	elseif (inst:IsA("Decal") or inst:IsA("Texture")) and not isProtectedGameplayObject(inst) then
-		if fps.effects[inst] == nil then fps.effects[inst] = { kind = "tex", transparency = inst.Transparency } end
+		if collections.fpsEffects[inst] == nil then collections.fpsEffects[inst] = { kind = "tex", transparency = inst.Transparency } end
 		inst.Transparency = 1
-	elseif inst:IsA("SpecialMesh") or inst:IsA("MeshPart") then
-		if isVegetationOrUselessVisualPart(inst) then hideVisualPart(inst, true) elseif inst:IsA("MeshPart") then simplifyPartMaterial(inst) end
-	elseif inst:IsA("BasePart") then
-		if isVegetationOrUselessVisualPart(inst) then hideVisualPart(inst, true) elseif not isProtectedGameplayObject(inst) then simplifyPartMaterial(inst) end
-	end
-end
-
-local function startFpsQueueWorker()
-	if fps.workerRunning then return end
-	fps.workerRunning = true
-	task.spawn(function()
-		while fps.enabled and not state.closed do
-			local count = 0
-			while fps.enabled and not state.closed and fps.queueIdx <= #fps.queue and count < 60 do
-				local item = fps.queue[fps.queueIdx]
-				fps.queue[fps.queueIdx], fps.queueIdx, count = nil, fps.queueIdx + 1, count + 1
-				if item then pcall(optimizeVisualInstance, item) end
+	elseif inst:IsA("BasePart") or inst:IsA("SpecialMesh") then
+		if inst:IsA("BasePart") and isVegetationOrUselessVisualPart(inst) then
+			if collections.fpsVeg[inst] == nil then
+				collections.fpsVeg[inst] = { localMod = inst.LocalTransparencyModifier, canCollide = inst.CanCollide, castShadow = inst.CastShadow, transparency = inst.Transparency }
 			end
-			if fps.queueIdx > #fps.queue then table.clear(fps.queue); fps.queueIdx, fps.workerRunning = 1, false; break end
-			RunService.Heartbeat:Wait()
+			inst.CastShadow, inst.LocalTransparencyModifier, inst.Transparency, inst.CanCollide = false, 1, 1, false
+		elseif inst:IsA("BasePart") and not isProtectedGameplayObject(inst) then
+			if collections.fpsMats[inst] == nil then
+				collections.fpsMats[inst] = { material = inst.Material, reflectance = inst.Reflectance, castShadow = inst.CastShadow }
+			end
+			inst.CastShadow, inst.Reflectance = false, 0
+			if inst.Material ~= Enum.Material.SmoothPlastic and inst.Material ~= Enum.Material.Neon then inst.Material = Enum.Material.SmoothPlastic end
 		end
-		fps.workerRunning = false
-	end)
+	end
 end
 
 local function enqueueFpsRoot(root)
 	task.spawn(function()
-		if not root or not root.Parent or not fps.enabled or state.closed then return end
+		if not root or not root.Parent or not state.fpsEnabled or state.closed then return end
 		local ok, descList = pcall(function() return root:GetDescendants() end)
 		if not ok or not descList then return end
 		for i = 1, #descList do
-			if not fps.enabled or state.closed then return end
-			fps.queue[#fps.queue + 1] = descList[i]
+			if not state.fpsEnabled or state.closed then return end
+			state.fpsQueue[#state.fpsQueue + 1] = descList[i]
 			if i % 600 == 0 then task.wait() end
 		end
-		startFpsQueueWorker()
+		if not state.fpsWorkerRunning then
+			state.fpsWorkerRunning = true
+			while state.fpsEnabled and not state.closed and state.fpsQueueIdx <= #state.fpsQueue do
+				local count = 0
+				while state.fpsEnabled and not state.closed and state.fpsQueueIdx <= #state.fpsQueue and count < 60 do
+					local item = state.fpsQueue[state.fpsQueueIdx]
+					state.fpsQueue[state.fpsQueueIdx], state.fpsQueueIdx, count = nil, state.fpsQueueIdx + 1, count + 1
+					if item then pcall(optimizeVisualInstance, item) end
+				end
+				if state.fpsQueueIdx > #state.fpsQueue then break end
+				RunService.Heartbeat:Wait()
+			end
+			table.clear(state.fpsQueue); state.fpsQueueIdx, state.fpsWorkerRunning = 1, false
+		end
 	end)
 end
 
 app.applyFpsBoost = function(enabled)
-	fps.enabled = (enabled == true)
+	state.fpsEnabled = (enabled == true)
 	syncFpsBoostButton()
-	if fps.enabled then
-		if fps.origShadows == nil then
-			pcall(function() fps.origShadows, fps.origFogEnd, fps.origFogStart, fps.origDiff, fps.origSpec = Lighting.GlobalShadows, Lighting.FogEnd, Lighting.FogStart, Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale end)
-		end
-		pcall(function() Lighting.GlobalShadows, Lighting.FogStart, Lighting.FogEnd, Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale = false, 100000, 100000, 0, 0 end)
-		applyTerrainBoost(true); enqueueFpsRoot(Workspace); enqueueFpsRoot(Lighting)
-	else
-		table.clear(fps.queue); fps.queueIdx, fps.workerRunning = 1, false
-		applyTerrainBoost(false)
-		if fps.origShadows ~= nil then
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
+	if state.fpsEnabled then
+		if state.origShadows == nil then
 			pcall(function()
-				Lighting.GlobalShadows = fps.origShadows
-				if fps.origFogEnd ~= nil then Lighting.FogEnd = fps.origFogEnd end
-				if fps.origFogStart ~= nil then Lighting.FogStart = fps.origFogStart end
-				if fps.origDiff ~= nil then Lighting.EnvironmentDiffuseScale = fps.origDiff end
-				if fps.origSpec ~= nil then Lighting.EnvironmentSpecularScale = fps.origSpec end
+				state.origShadows, state.origFogEnd, state.origFogStart, state.origDiff, state.origSpec =
+					Lighting.GlobalShadows, Lighting.FogEnd, Lighting.FogStart, Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale
+				if terrain then
+					state.origTerrainDeco, state.origWaterWave, state.origWaterRefl = terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance
+				end
 			end)
 		end
-		for inst, saved in pairs(fps.effects) do
-			if inst and inst.Parent and type(saved) == "table" then
+		pcall(function()
+			Lighting.GlobalShadows, Lighting.FogStart, Lighting.FogEnd, Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale = false, 100000, 100000, 0, 0
+			if terrain then terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance = false, 0, 0 end
+		end)
+		enqueueFpsRoot(Workspace); enqueueFpsRoot(Lighting)
+	else
+		table.clear(state.fpsQueue); state.fpsQueueIdx, state.fpsWorkerRunning = 1, false
+		pcall(function()
+			if state.origShadows ~= nil then Lighting.GlobalShadows = state.origShadows end
+			if state.origFogEnd ~= nil then Lighting.FogEnd = state.origFogEnd end
+			if state.origFogStart ~= nil then Lighting.FogStart = state.origFogStart end
+			if state.origDiff ~= nil then Lighting.EnvironmentDiffuseScale = state.origDiff end
+			if state.origSpec ~= nil then Lighting.EnvironmentSpecularScale = state.origSpec end
+			if terrain then
+				if state.origTerrainDeco ~= nil then terrain.Decoration = state.origTerrainDeco end
+				if state.origWaterWave ~= nil then terrain.WaterWaveSize = state.origWaterWave end
+				if state.origWaterRefl ~= nil then terrain.WaterReflectance = state.origWaterRefl end
+			end
+		end)
+		for inst, saved in pairs(collections.fpsEffects) do
+			if inst and inst.Parent then
 				if saved.kind == "enabled" then pcall(function() inst.Enabled = saved.enabled end)
 				elseif saved.kind == "atmosphere" then pcall(function() inst.Density = saved.density or 0 end)
 				elseif saved.kind == "tex" then pcall(function() inst.Transparency = saved.transparency end) end
 			end
-			fps.effects[inst] = nil
+			collections.fpsEffects[inst] = nil
 		end
-		for part, saved in pairs(fps.veg) do
-			if part and part.Parent and part:IsA("BasePart") and type(saved) == "table" then
+		for part, saved in pairs(collections.fpsVeg) do
+			if part and part.Parent and part:IsA("BasePart") then
 				pcall(function()
 					part.LocalTransparencyModifier, part.CanCollide, part.CastShadow = saved.localMod or 0, saved.canCollide, saved.castShadow
 					if saved.transparency ~= nil then part.Transparency = saved.transparency end
 				end)
 			end
-			fps.veg[part] = nil
+			collections.fpsVeg[part] = nil
 		end
-		for part, saved in pairs(fps.mats) do
-			if part and part.Parent and part:IsA("BasePart") and type(saved) == "table" then
+		for part, saved in pairs(collections.fpsMats) do
+			if part and part.Parent and part:IsA("BasePart") then
 				pcall(function() part.Material, part.Reflectance, part.CastShadow = saved.material, saved.reflectance or 0, saved.castShadow end)
 			end
-			fps.mats[part] = nil
+			collections.fpsMats[part] = nil
 		end
 	end
 end
 
---------------------------------------------------------------------------------
--- 9. CONFIG PERSISTENCE & PRESETS
---------------------------------------------------------------------------------
+-- Config
 local function buildCurrentConfigData()
 	return {
 		menuMode = state.mode, heightOffset = cfg.dynamicHeight and cfg.savedHeight or cfg.height,
@@ -1162,7 +912,7 @@ local function buildCurrentConfigData()
 		ultKeyName = cfg.ultKey and cfg.ultKey.Name or "R", autoDodgeEnabled = cfg.autoDodge,
 		dodgeKeyName = cfg.dodgeKey and cfg.dodgeKey.Name or "Q", expandHitboxEnabled = cfg.expandHitbox,
 		hitboxExpandX = cfg.hitboxSize.X, hitboxExpandY = cfg.hitboxSize.Y, hitboxExpandZ = cfg.hitboxSize.Z,
-		fpsBoostEnabled = fps.enabled,
+		fpsBoostEnabled = state.fpsEnabled,
 	}
 end
 
@@ -1170,8 +920,7 @@ local function applyConfigData(data)
 	if type(data) ~= "table" then return end
 	if data.menuMode == "dungeon hijau" or data.menuMode == "tengah" then state.mode = data.menuMode; syncMenuTabsUI() end
 	cfg.savedHeight = (type(data.heightOffset) == "number") and math.clamp(data.heightOffset, 1, 24) or cfg.defaultHeight
-	cfg.dynamicHeight, cfg.height = false, cfg.savedHeight
-	syncHeightLabel()
+	cfg.dynamicHeight, cfg.height = false, cfg.savedHeight; syncHeightLabel()
 	if type(data.slot1WeaponName) == "string" then
 		cfg.slot1Weapon = data.slot1WeaponName
 		if data.slot1WeaponName ~= "" then state.lockedSlot1 = data.slot1WeaponName end
@@ -1188,7 +937,6 @@ local function applyConfigData(data)
 		cfg.hitboxSize = Vector3.new(math.clamp(data.hitboxExpandX, 4, 40), math.clamp(data.hitboxExpandY, 4, 40), math.clamp(data.hitboxExpandZ, 4, 40))
 	end
 	if type(data.fpsBoostEnabled) == "boolean" then app.applyFpsBoost(data.fpsBoostEnabled) end
-
 	local durgaDone = state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached
 	state.emptyWaitStart, state.bridge1Stopped, state.bridge2Stopped, state.checkingBridgeId = nil, durgaDone or FIXED_BRIDGES.lawangKoriReached, durgaDone, nil
 end
@@ -1250,9 +998,7 @@ app.refreshConfigListUI = function()
 	ui.configScroll.CanvasSize = UDim2.new(0, 0, 0, #names * (rowH + 2))
 end
 
---------------------------------------------------------------------------------
--- 10. CHARACTER, TITIK AMAN ANTI-TERPENTAL/JATUH, ATURAN SPAWN & COMBAT
---------------------------------------------------------------------------------
+-- Character, Anti-Fling, Weapon, Dodge & Ult
 local function setCharacterCollisionForFarm(char, disableCollide)
 	if not char then return end
 	if disableCollide then
@@ -1273,142 +1019,86 @@ local function setCharacterCollisionForFarm(char, disableCollide)
 	end
 end
 
-local function releaseWitchGateAnchor(hrp)
-	if hrp and hrp.Parent then
-		hrp.Anchored = false
-	end
-end
-
-local function holdCharacterAtWitchOnDefeat(hrp, witchPos)
-	if state.closed or not hrp or not hrp.Parent or typeof(witchPos) ~= "Vector3" then return end
-	local holdPos = witchPos + Vector3.new(0, tonumber(cfg.height) or 9, 0)
-	state.witchGateHoldUntil = os.clock() + 3.0
-	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.AssemblyAngularVelocity = Vector3.zero
-	hrp.CFrame = CFrame.new(holdPos)
-	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.AssemblyAngularVelocity = Vector3.zero
-	hrp.Anchored = true
-end
-
 local function updateWitchGateHold(hrp)
 	if not hrp or not hrp.Parent then return false end
 	if os.clock() < state.witchGateHoldUntil then
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.Anchored = true
+		hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity, hrp.Anchored = Vector3.zero, Vector3.zero, true
 		return true
 	end
-	releaseWitchGateAnchor(hrp)
+	hrp.Anchored = false
 	return false
 end
 
-local function prepareSafePointBeforeLaunch(hrp, hum)
-	if state.closed or state.bathariDurgaDefeated or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then return end
-	if isNearSpawnOrigin(hrp) then return end
-
-	local pos = hrp.Position
-	local now = os.clock()
-	local vy = hrp.AssemblyLinearVelocity.Y
-	local jumpedUpTooHigh = state.lastGoodPos and ((pos.Y - state.lastGoodPos.Y) > 22) and (vy > 15)
-	local fallingFast = vy < -25
-	local maxHp = (hum.MaxHealth and hum.MaxHealth > 0) and hum.MaxHealth or 100
-	local hpSafe = (hum.Health / maxHp) >= 0.60
-
-	if jumpedUpTooHigh or fallingFast or not hpSafe then return end
-
-	state.lastGoodPos = pos
-	if (now - state.lastSafeSaveClock) >= 0.4 then
-		state.lastSafeSaveClock = now
-		state.preparedSafePos = pos
-	end
-end
-
--- Aturan saat kembali ke titik awal spawn -> langsung teleport ke titik waypoint terakhir yang tersimpan
-local function handleSpawnOriginRules(hrp, hum)
-	if state.closed or not state.running or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then return false end
-	if not isNearSpawnOrigin(hrp) then
-		state.spawnResetDoneForVisit = false
+local function handleBridge1Stuck15s(hrp)
+	if state.closed or not state.running or state.bathariDurgaDefeated or not hrp or not hrp.Parent then
+		state.bridge1StuckAnchorPos, state.bridge1StuckSince = nil, nil
 		return false
 	end
-
+	if isNearSpawnOrigin(hrp) or isInPasetranDurga(hrp) then
+		state.bridge1StuckAnchorPos, state.bridge1StuckSince = nil, nil
+		return false
+	end
+	local b1Pos = FIXED_BRIDGES[1] and FIXED_BRIDGES[1].pos
+	local nearB1 = (b1Pos and (hrp.Position - b1Pos).Magnitude <= BRIDGE1_STUCK_AREA_RADIUS)
+		or ((hrp.Position - BRIDGE1_STUCK_WARP_POS).Magnitude <= BRIDGE1_STUCK_AREA_RADIUS)
+		or (state.checkingBridgeId == 1)
+	if not nearB1 then
+		state.bridge1StuckAnchorPos, state.bridge1StuckSince = nil, nil
+		return false
+	end
 	local now = os.clock()
-	if (now - routeState.lastSpawnResumeClock) < SPAWN_RESUME_COOLDOWN then
+	if state.bridge1StuckAnchorPos == nil or state.bridge1StuckSince == nil or (hrp.Position - state.bridge1StuckAnchorPos).Magnitude > BRIDGE1_STUCK_MOVE_THRESHOLD then
+		state.bridge1StuckAnchorPos, state.bridge1StuckSince = hrp.Position, now
+		return false
+	end
+	if (now - state.bridge1StuckSince) >= BRIDGE1_STUCK_SECONDS and (now - state.bridge1LastWarpClock) >= 2.0 then
+		state.bridge1StuckAnchorPos, state.bridge1StuckSince, state.bridge1LastWarpClock = nil, nil, now
+		state.triggeringBridge, state.emptyWaitStart, hrp.Anchored = false, nil, false
+		hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+		hrp.CFrame = CFrame.new(BRIDGE1_STUCK_WARP_POS + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0))
+		hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+		setStatusText(string.format("Terdiam 15d di Jembatan 1 -> TP (%.1f, %.1f, %.1f)", BRIDGE1_STUCK_WARP_POS.X, BRIDGE1_STUCK_WARP_POS.Y, BRIDGE1_STUCK_WARP_POS.Z))
 		return true
 	end
-	routeState.lastSpawnResumeClock = now
+	return false
+end
 
+local function handleSpawnOriginRules(hrp, hum)
+	if state.closed or not state.running or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then return false end
+	if not isNearSpawnOrigin(hrp) then state.spawnResetDoneForVisit = false; return false end
+	local now = os.clock()
+	if (now - routeState.lastSpawnResumeClock) < SPAWN_RESUME_COOLDOWN then return true end
+	routeState.lastSpawnResumeClock = now
 	resetBridgeRulesOnReturnToSpawn()
 	state.spawnResetDoneForVisit = true
-	state.lastSpawnResetClock = now
-
 	if state.mode == "dungeon hijau" then
 		local resumeIdx = math.clamp(routeState.savedIndex or routeState.lastVisitedIndex or routeState.index or 1, 1, #DUNGEON_WAYPOINTS)
-		routeState.index = resumeIdx
-		routeState.savedIndex = resumeIdx
-		routeState.lastVisitedIndex = resumeIdx
-		routeState.clearedAt = nil
-
+		routeState.index, routeState.savedIndex, routeState.lastVisitedIndex, routeState.clearedAt = resumeIdx, resumeIdx, resumeIdx, nil
 		local resumePos = DUNGEON_WAYPOINTS[resumeIdx]
 		if resumePos then
-			local dest = resumePos + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0)
-			releaseWitchGateAnchor(hrp)
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			hrp.CFrame = CFrame.new(dest)
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			setStatusText(string.format(
-				"Kembali ke spawn -> Resume Titik %d/%d (%.1f, %.1f, %.1f)",
-				resumeIdx, #DUNGEON_WAYPOINTS, resumePos.X, resumePos.Y, resumePos.Z
-			))
+			hrp.Anchored = false
+			hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+			hrp.CFrame = CFrame.new(resumePos + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0))
+			hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+			setStatusText(string.format("Kembali ke spawn -> Resume Titik %d/%d (%.1f, %.1f, %.1f)", resumeIdx, #DUNGEON_WAYPOINTS, resumePos.X, resumePos.Y, resumePos.Z))
 			return true
 		end
 	end
-
 	setStatusText("Di titik spawn -> Aturan jembatan & Durga direset.")
 	return false
 end
 
-local function stabilizeCharacterAntiFling(char, hrp, hum)
-	if state.closed or not cfg.antiFling or not char or not hrp then return end
-	local lv = hrp.AssemblyLinearVelocity
-	local av = hrp.AssemblyAngularVelocity
-	if lv.Magnitude > cfg.maxLinearVel then
-		hrp.AssemblyLinearVelocity = lv.Unit * cfg.maxLinearVel
-	end
-	if av.Magnitude > cfg.maxAngularVel then
-		hrp.AssemblyAngularVelocity = av.Unit * cfg.maxAngularVel
-	end
-	if hum and hum:GetState() == Enum.HumanoidStateType.FallingDown then
-		hum:ChangeState(Enum.HumanoidStateType.Running)
-	end
-end
-
-local function getMyChar()
-	local c = player.Character
-	if not c then return nil, nil, nil end
-	local hrp, hum = c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
-	if not hrp or not hum or hum.Health <= 0 then
-		state.witchGateHoldUntil = 0
-		resetBridge1StuckTimer()
-		releaseWitchGateAnchor(hrp)
-		return nil, nil, nil
-	end
-	return c, hrp, hum
-end
-
-local function pressSlotOneKey()
-	if VIM and (os.clock() - state.lastSlotKey) > 0.45 then
-		state.lastSlotKey = os.clock()
-		pcall(function() VIM:SendKeyEvent(true, Enum.KeyCode.One, false, game); task.wait(0.03); VIM:SendKeyEvent(false, Enum.KeyCode.One, false, game) end)
-	end
+local function stabilizeCharacterAntiFling(hrp, hum)
+	if state.closed or not cfg.antiFling or not hrp then return end
+	if hrp.AssemblyLinearVelocity.Magnitude > cfg.maxLinearVel then hrp.AssemblyLinearVelocity = hrp.AssemblyLinearVelocity.Unit * cfg.maxLinearVel end
+	if hrp.AssemblyAngularVelocity.Magnitude > cfg.maxAngularVel then hrp.AssemblyAngularVelocity = hrp.AssemblyAngularVelocity.Unit * cfg.maxAngularVel end
+	if hum and hum:GetState() == Enum.HumanoidStateType.FallingDown then hum:ChangeState(Enum.HumanoidStateType.Running) end
 end
 
 local function isBowOrArrowTool(tool)
 	if not tool or not tool:IsA("Tool") then return false end
 	local n = tool.Name:lower()
-	return string.find(n, "bow", 1, true) ~= nil or string.find(n, "panah", 1, true) ~= nil or string.find(n, "arrow", 1, true) ~= nil or string.find(n, "busur", 1, true) ~= nil
+	return string.find(n, "bow", 1, true) or string.find(n, "panah", 1, true) or string.find(n, "arrow", 1, true) or string.find(n, "busur", 1, true)
 end
 
 local function setActiveWeaponChoice(tool)
@@ -1422,9 +1112,8 @@ local function lockSlotOneWeapon(char, hum)
 		if item:IsA("Tool") and isBowOrArrowTool(item) and bp then item.Parent = bp end
 	end
 	local currentTool = char:FindFirstChildOfClass("Tool")
-	if currentTool and not isBowOrArrowTool(currentTool) and state.lockedSlot1 ~= nil and currentTool.Name ~= state.lockedSlot1 then
-		setActiveWeaponChoice(currentTool)
-		return currentTool
+	if currentTool and not isBowOrArrowTool(currentTool) and state.lockedSlot1 and currentTool.Name ~= state.lockedSlot1 then
+		setActiveWeaponChoice(currentTool); return currentTool
 	end
 	local allTools = {}
 	for _, item in ipairs(char:GetChildren()) do if item:IsA("Tool") and not isBowOrArrowTool(item) then table.insert(allTools, item) end end
@@ -1438,32 +1127,30 @@ local function lockSlotOneWeapon(char, hum)
 	if not targetTool and cfg.slot1Weapon ~= "" then
 		for _, t in ipairs(allTools) do if string.find(t.Name:lower(), cfg.slot1Weapon:lower(), 1, true) then targetTool = t; break end end
 	end
-	if not targetTool then targetTool = allTools[1] end
+	targetTool = targetTool or allTools[1]
 	if targetTool then
 		setActiveWeaponChoice(targetTool)
 		if currentTool ~= targetTool then
 			if currentTool and bp then currentTool.Parent = bp end
 			hum:EquipTool(targetTool)
-			pressSlotOneKey()
+			if VIM and (os.clock() - state.lastSlotKey) > 0.45 then
+				state.lastSlotKey = os.clock()
+				pcall(function() VIM:SendKeyEvent(true, Enum.KeyCode.One, false, game); task.wait(0.03); VIM:SendKeyEvent(false, Enum.KeyCode.One, false, game) end)
+			end
 		end
 		return char:FindFirstChildOfClass("Tool") or targetTool
 	end
-	return char:FindFirstChildOfClass("Tool")
+	return currentTool
 end
 
-local function checkImmediateDodgeThreat(char, hrp, hum)
-	if state.closed or not cfg.autoDodge or not char or not hrp or not hum or (os.clock() - state.lastDodge) < cfg.dodgeCooldown then return false end
+local function triggerAutoDodge(hrp, hum)
+	if state.closed or not cfg.autoDodge or not hrp or not hum or (os.clock() - state.lastDodge) < cfg.dodgeCooldown then return false end
 	local curHp = hum.Health
-	if state.lastHealth ~= nil and curHp < state.lastHealth then state.lastHealth = curHp; return true end
+	local hit = (state.lastHealth ~= nil and curHp < state.lastHealth)
+		or (state.activePart and state.activePart.Parent and (state.activePart.Position - hrp.Position).Magnitude <= 13
+			and state.activePart.CFrame.LookVector:Dot((hrp.Position - state.activePart.Position).Unit) > 0.65)
 	state.lastHealth = curHp
-	if state.activePart and state.activePart.Parent and (state.activePart.Position - hrp.Position).Magnitude <= 13 then
-		if state.activePart.CFrame.LookVector:Dot((hrp.Position - state.activePart.Position).Unit) > 0.65 then return true end
-	end
-	return false
-end
-
-local function triggerAutoDodge(char, hrp, hum)
-	if not checkImmediateDodgeThreat(char, hrp, hum) then return false end
+	if not hit then return false end
 	state.lastDodge = os.clock()
 	if VIM and cfg.dodgeKey then
 		pcall(function() VIM:SendKeyEvent(true, cfg.dodgeKey, false, game); task.wait(0.03); VIM:SendKeyEvent(false, cfg.dodgeKey, false, game) end)
@@ -1471,50 +1158,31 @@ local function triggerAutoDodge(char, hrp, hum)
 	return true
 end
 
-local function findUltRemoteEvent()
-	if state.cachedUltRemote and state.cachedUltRemote.Parent then
-		return state.cachedUltRemote
-	end
-	local searchRoots = { ReplicatedStorage, player.Character, player:FindFirstChild("Backpack") }
-	for _, root in ipairs(searchRoots) do
-		if root then
-			for _, desc in ipairs(root:GetDescendants()) do
-				if desc:IsA("RemoteEvent") then
-					local low = desc.Name:lower()
-					if string.find(low, "ult", 1, true) or string.find(low, "ultimate", 1, true) or string.find(low, "skill3", 1, true) or string.find(low, "skill_3", 1, true) then
-						state.cachedUltRemote = desc
-						return desc
+local function triggerUltimateIfReady()
+	if state.mode ~= "tengah" or state.closed or not cfg.autoUlt or (os.clock() - state.lastUlt) < cfg.ultCooldown then return false end
+	state.lastUlt = os.clock()
+	local fired = pressKeyCode(cfg.ultKey or Enum.KeyCode.R)
+	if not (state.cachedUltRemote and state.cachedUltRemote.Parent) then
+		state.cachedUltRemote = nil
+		for _, root in ipairs({ ReplicatedStorage, player.Character, player:FindFirstChild("Backpack") }) do
+			if root then
+				for _, desc in ipairs(root:GetDescendants()) do
+					if desc:IsA("RemoteEvent") and (string.find(desc.Name:lower(), "ult", 1, true) or string.find(desc.Name:lower(), "ultimate", 1, true) or string.find(desc.Name:lower(), "skill3", 1, true) or string.find(desc.Name:lower(), "skill_3", 1, true)) then
+						state.cachedUltRemote = desc; break
 					end
 				end
 			end
+			if state.cachedUltRemote then break end
 		end
 	end
-	return nil
-end
-
-local function triggerUltimateIfReady(char)
-	if state.mode ~= "tengah" then return false end
-	if state.closed or not cfg.autoUlt or (os.clock() - state.lastUlt) < cfg.ultCooldown then return false end
-
-	state.lastUlt = os.clock()
-	local keyToPress = cfg.ultKey or Enum.KeyCode.R
-	local fired = pressKeyCode(keyToPress)
-
-	local ultRemote = findUltRemoteEvent()
-	if ultRemote then
-		pcall(function() ultRemote:FireServer() end)
-		fired = true
-	end
-
+	if state.cachedUltRemote then pcall(function() state.cachedUltRemote:FireServer() end); fired = true end
 	return fired
 end
 
 local function restoreExpandedHitboxes()
 	state.lastExpandedModel = nil
 	for part, origSize in pairs(collections.expandedPartsCache) do
-		if part and part.Parent and part:IsA("BasePart") and typeof(origSize) == "Vector3" then
-			part.Size, part.Transparency = origSize, 1
-		end
+		if part and part.Parent and part:IsA("BasePart") and typeof(origSize) == "Vector3" then part.Size, part.Transparency = origSize, 1 end
 		collections.expandedPartsCache[part] = nil
 	end
 end
@@ -1524,53 +1192,37 @@ local function applyEnemyHitboxExpansion(targetModel)
 	local hrp = targetModel:FindFirstChild("HumanoidRootPart") or targetModel:FindFirstChild("HumanoidRootPart", true)
 	if not hrp or not hrp:IsA("BasePart") or (state.lastExpandedModel == targetModel and collections.expandedPartsCache[hrp] ~= nil) then return end
 	if collections.expandedPartsCache[hrp] == nil then collections.expandedPartsCache[hrp] = hrp.Size end
-	hrp.Size, hrp.CanCollide, hrp.Transparency = cfg.hitboxSize, false, 1
-	state.lastExpandedModel = targetModel
+	hrp.Size, hrp.CanCollide, hrp.Transparency, state.lastExpandedModel = cfg.hitboxSize, false, 1, targetModel
 end
 
---------------------------------------------------------------------------------
--- 11. ENEMY DISCOVERY, CLASSIFICATION & TELEPORT LOCATION (DUNGEON HIJAU)
---------------------------------------------------------------------------------
-local function isKumbakarnaModel(model) return model and model.Parent and string.find(model.Name:lower(), "kumbakarna", 1, true) ~= nil end
-local function isIndrajitModel(model) return model and model.Parent and string.find(model.Name:lower(), "indrajit", 1, true) ~= nil end
-local function isBathariDurgaModel(model)
-	if not model or not model.Parent then return false end
-	local n = model.Name:lower()
-	return string.find(n, "bathari durga", 1, true) ~= nil or string.find(n, "batharidurga", 1, true) ~= nil
-		or string.find(n, "bathari_durga", 1, true) ~= nil or string.find(n, "durga", 1, true) ~= nil
-end
-local function isBogadentaModel(model)
-	if not model or not model.Parent then return false end
-	local n = model.Name:lower()
-	return string.find(n, "bogadenta", 1, true) ~= nil or string.find(n, "prabu", 1, true) ~= nil
-end
-local function isPenyihirButoModel(model)
-	if not model or not model.Parent then return false end
-	local n = model.Name:lower()
-	return string.find(n, "penyihir", 1, true) ~= nil or string.find(n, "witch", 1, true) ~= nil
-end
-
-local function getOverrideHeightForTarget(targetModel)
-	if not targetModel or not targetModel.Parent then return nil end
-	local hum = targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true)
-	if not hum or hum.Health <= 0 then return nil end
-	if isBogadentaModel(targetModel) then return cfg.bogadentaHeight
-	elseif isPenyihirButoModel(targetModel) then return cfg.penyihirHeight
-	elseif isKumbakarnaModel(targetModel) then return cfg.kumbakarnaHeight
-	elseif isIndrajitModel(targetModel) then return cfg.indrajitHeight end
-	return nil
+-- Enemy Discovery & Height
+local function isKumbakarnaModel(m) return m and m.Parent and string.find(m.Name:lower(), "kumbakarna", 1, true) ~= nil end
+local function isIndrajitModel(m) return m and m.Parent and string.find(m.Name:lower(), "indrajit", 1, true) ~= nil end
+local function isBathariDurgaModel(m)
+	if not m or not m.Parent then return false end
+	local n = m.Name:lower()
+	return string.find(n, "bathari durga", 1, true) ~= nil or string.find(n, "batharidurga", 1, true) ~= nil or string.find(n, "bathari_durga", 1, true) ~= nil or string.find(n, "durga", 1, true) ~= nil
 end
 
 local function updateHeightForTarget(targetModel)
-	local normalHeight = math.clamp(tonumber(cfg.savedHeight) or cfg.defaultHeight, 1, 24)
-	cfg.savedHeight = normalHeight
-	local overrideHeight = getOverrideHeightForTarget(targetModel)
-	if overrideHeight ~= nil then
+	local normalH = math.clamp(tonumber(cfg.savedHeight) or cfg.defaultHeight, 1, 24)
+	cfg.savedHeight = normalH
+	local overrideH = nil
+	if targetModel and targetModel.Parent then
+		local hum = targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true)
+		if hum and hum.Health > 0 then
+			local n = targetModel.Name:lower()
+			if string.find(n, "bogadenta", 1, true) or string.find(n, "prabu", 1, true) then overrideH = cfg.bogadentaHeight
+			elseif string.find(n, "penyihir", 1, true) or string.find(n, "witch", 1, true) then overrideH = cfg.penyihirHeight
+			elseif isKumbakarnaModel(targetModel) then overrideH = cfg.kumbakarnaHeight
+			elseif isIndrajitModel(targetModel) then overrideH = cfg.indrajitHeight end
+		end
+	end
+	if overrideH then
 		cfg.dynamicHeight = true
-		if cfg.height ~= overrideHeight then cfg.height = overrideHeight; syncHeightLabel() end
-	elseif cfg.dynamicHeight or cfg.height ~= normalHeight then
-		cfg.dynamicHeight, cfg.height = false, normalHeight
-		syncHeightLabel()
+		if cfg.height ~= overrideH then cfg.height = overrideH; syncHeightLabel() end
+	elseif cfg.dynamicHeight or cfg.height ~= normalH then
+		cfg.dynamicHeight, cfg.height = false, normalH; syncHeightLabel()
 	end
 end
 
@@ -1587,26 +1239,11 @@ local function getTargetRoot(model)
 	local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("HumanoidRootPart", true)
 	if hrp and hrp:IsA("BasePart") then return hrp end
 	if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") then return model.PrimaryPart end
-	for _, name in ipairs({ "UpperTorso", "Torso", "Head" }) do
-		local part = model:FindFirstChild(name) or model:FindFirstChild(name, true)
-		if part and part:IsA("BasePart") then return part end
+	for _, partName in ipairs({ "UpperTorso", "Torso", "Head" }) do
+		local p = model:FindFirstChild(partName) or model:FindFirstChild(partName, true)
+		if p and p:IsA("BasePart") then return p end
 	end
 	return model:FindFirstChildWhichIsA("BasePart", true)
-end
-
-local function isSrigalaTarget(nameLower)
-	return nameLower and nameLower ~= "" and (
-		string.find(nameLower, "srigala kresna", 1, true) ~= nil or string.find(nameLower, "serigala kresna", 1, true) ~= nil
-		or string.find(nameLower, "srigala seta", 1, true) ~= nil or string.find(nameLower, "serigala seta", 1, true) ~= nil
-	)
-end
-
-local function classifyButo(nameLower)
-	return nameLower == "buto merah" or nameLower == "buto hijau" or nameLower == "red buto" or nameLower == "green buto"
-		or nameLower == "durmuka" or nameLower == "citraksa" or nameLower == "citraksi"
-		or string.find(nameLower, "buto", 1, true) ~= nil or string.find(nameLower, "penyihir", 1, true) ~= nil
-		or string.find(nameLower, "witch", 1, true) ~= nil or string.find(nameLower, "bogadenta", 1, true) ~= nil
-		or string.find(nameLower, "prabu", 1, true) ~= nil or hasKeyword(nameLower, KEYWORDS.durgaArea)
 end
 
 local function findEnemyModelAncestor(inst)
@@ -1618,89 +1255,66 @@ local function findEnemyModelAncestor(inst)
 	return nil
 end
 
-local function registerPotentialEnemy(obj)
-	if not obj or not obj:IsA("Model") or obj == player.Character or Players:GetPlayerFromCharacter(obj) then return end
-	local hum = obj:FindFirstChildOfClass("Humanoid") or obj:FindFirstChildWhichIsA("Humanoid", true)
-	if hum and hum.Health > 0 and not isExcludedTarget(obj, hum) then collections.trackedHumanoids[obj] = hum end
-end
-
 local function scanWorkspaceForEnemies()
 	for _, desc in ipairs(Workspace:GetDescendants()) do
 		if desc:IsA("Humanoid") and desc.Health > 0 then
-			local enemyModel = (desc.Parent and desc.Parent:IsA("Model")) and desc.Parent or findEnemyModelAncestor(desc)
-			if enemyModel and enemyModel ~= player.Character and not Players:GetPlayerFromCharacter(enemyModel) and not isExcludedTarget(enemyModel, desc) then
-				collections.trackedHumanoids[enemyModel] = desc
+			local m = (desc.Parent and desc.Parent:IsA("Model")) and desc.Parent or findEnemyModelAncestor(desc)
+			if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcludedTarget(m, desc) then
+				collections.trackedHumanoids[m] = desc
 			end
 		end
 	end
 end
 
 local function refreshEnemyCache(force)
-	local character, now = player.Character, os.clock()
-	local myRoot = character and character:FindFirstChild("HumanoidRootPart")
+	local now = os.clock()
 	if not force and (now - state.lastEnemyCache) < 0.35 and #collections.cachedEnemyEntries > 0 then return collections.cachedEnemyEntries end
 	state.lastEnemyCache = now
 	if state.running and (force or (now - state.lastFallbackScan) >= (cfg.fallbackScanInterval or 3.0)) then
-		state.lastFallbackScan = now
-		scanWorkspaceForEnemies()
+		state.lastFallbackScan = now; scanWorkspaceForEnemies()
 	end
-
+	local _, myRoot = getMyChar()
 	local list = {}
 	for obj, hum in pairs(collections.trackedHumanoids) do
-		if not obj or not obj.Parent or not hum or not hum.Parent or hum.Health <= 0 or obj == character or isExcludedTarget(obj, hum) then
+		if not obj or not obj.Parent or not hum or not hum.Parent or hum.Health <= 0 or obj == player.Character or isExcludedTarget(obj, hum) then
 			collections.trackedHumanoids[obj] = nil
 		else
 			local root = getTargetRoot(obj)
 			if root then
-				local nameLower = obj.Name:lower()
-				if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(myRoot) then
-					if not state.bathariDurgaDefeated and hasKeyword(nameLower, KEYWORDS.lawangKoriArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 140 then
-						lockLawangKoriReached()
-					end
+				local nLow = obj.Name:lower()
+				if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(myRoot) and not state.bathariDurgaDefeated
+					and hasKeyword(nLow, KEYWORDS.lawangKoriArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 140 then
+					lockLawangKoriReached()
 				end
-				local isNormal, isSrigala, isKumbakarna, isIndrajit, isDurga =
-					classifyButo(nameLower), isSrigalaTarget(nameLower), isKumbakarnaModel(obj), isIndrajitModel(obj), isBathariDurgaModel(obj)
-				if isDurga and hum.Health > 0 then
-					state.bathariDurgaDefeated = false
-				end
+				local isDurga = isBathariDurgaModel(obj)
+				if isDurga and hum.Health > 0 then state.bathariDurgaDefeated = false end
 				table.insert(list, {
 					model = obj, hum = hum, root = root,
-					isEnemyTarget = (isNormal or isSrigala or isKumbakarna or isIndrajit or isDurga),
-					isKumbakarna = isKumbakarna, isIndrajit = isIndrajit, isSrigala = isSrigala, isDurga = isDurga,
+					isKumbakarna = isKumbakarnaModel(obj), isIndrajit = isIndrajitModel(obj),
+					isSrigala = string.find(nLow, "srigala kresna", 1, true) ~= nil or string.find(nLow, "serigala kresna", 1, true) ~= nil
+						or string.find(nLow, "srigala seta", 1, true) ~= nil or string.find(nLow, "serigala seta", 1, true) ~= nil,
+					isDurga = isDurga,
 				})
 			end
 		end
 	end
 	collections.cachedEnemyEntries = list
-	return collections.cachedEnemyEntries
+	return list
 end
 
 app.collectAllAliveEnemyLocations = function()
 	local now = os.clock()
-	if (now - state.lastAliveLocCacheClock) < 0.5 and #state.cachedAliveLocs > 0 then
-		return state.cachedAliveLocs
-	end
+	if (now - state.lastAliveLocCacheClock) < 0.5 and #state.cachedAliveLocs > 0 then return state.cachedAliveLocs end
 	state.lastAliveLocCacheClock = now
-
-	local char = player.Character
 	local list, seen = {}, {}
 	for _, desc in ipairs(Workspace:GetDescendants()) do
 		if desc:IsA("Humanoid") and desc.Health > 0 then
-			local model = desc.Parent and desc.Parent:IsA("Model") and desc.Parent or desc:FindFirstAncestorOfClass("Model")
-			if model and not seen[model] and model ~= char and not Players:GetPlayerFromCharacter(model) then
-				if not isExcludedTarget(model, desc) then
-					local root = getTargetRoot(model)
-					if root and root.Parent then
-						seen[model] = true
-						collections.trackedHumanoids[model] = desc
-						table.insert(list, {
-							model = model,
-							hum = desc,
-							root = root,
-							pos = root.Position,
-							name = model.Name,
-						})
-					end
+			local m = desc.Parent and desc.Parent:IsA("Model") and desc.Parent or desc:FindFirstAncestorOfClass("Model")
+			if m and not seen[m] and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcludedTarget(m, desc) then
+				local root = getTargetRoot(m)
+				if root and root.Parent then
+					seen[m], collections.trackedHumanoids[m] = true, desc
+					table.insert(list, { model = m, hum = desc, root = root, pos = root.Position, name = m.Name })
 				end
 			end
 		end
@@ -1711,23 +1325,19 @@ end
 
 local function teleportToLocation(hrp, targetPos)
 	if state.closed or not hrp or not hrp.Parent or typeof(targetPos) ~= "Vector3" then return end
-	releaseWitchGateAnchor(hrp)
-	local dest = targetPos + Vector3.new(0, tonumber(cfg.height) or 9, 0)
-	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.AssemblyAngularVelocity = Vector3.zero
-	hrp.CFrame = CFrame.lookAt(dest, targetPos)
-	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.Anchored = false
+	hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+	hrp.CFrame = CFrame.lookAt(targetPos + Vector3.new(0, tonumber(cfg.height) or 9, 0), targetPos)
+	hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 end
 
 local function hasAnyDetectedEnemy(forceRefresh)
 	if state.durgaDefeatedPvpOn and state.pvpStatus == "ON" then return true end
 	if state.activeModel and state.activeModel.Parent then
-		local activeHum = state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)
-		if activeHum and activeHum.Health > 0 then return true end
+		local aHum = state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)
+		if aHum and aHum.Health > 0 then return true end
 	end
-	local character = player.Character
-	local myRoot = character and character:FindFirstChild("HumanoidRootPart")
+	local _, myRoot = getMyChar()
 	for _, entry in ipairs(refreshEnemyCache(forceRefresh == true)) do
 		if entry.model and entry.model.Parent and entry.root and entry.root.Parent and entry.hum and entry.hum.Health > 0 then
 			if not myRoot or (myRoot.Position - entry.root.Position).Magnitude <= cfg.enemyDetectRadius then return true end
@@ -1736,51 +1346,21 @@ local function hasAnyDetectedEnemy(forceRefresh)
 	return false
 end
 
-local function findNearestHumanoidAroundPos(centerPos, radius)
+local function findNearestEnemyAround(centerPos, radius, forceRefresh)
 	if not centerPos then return nil, math.huge, nil end
-	local bestModel, bestDist, bestRoot = nil, math.huge, nil
-	for _, entry in ipairs(refreshEnemyCache(false)) do
+	local bestModel, bestDist, bestRoot = nil, (radius or cfg.bridgeHumRadius), nil
+	for _, entry in ipairs(refreshEnemyCache(forceRefresh == true)) do
 		if entry.model and entry.model.Parent and entry.root and entry.root.Parent and entry.hum and entry.hum.Health > 0 then
-			local distFromBridge = (entry.root.Position - centerPos).Magnitude
-			if distFromBridge <= (radius or cfg.bridgeHumRadius) and distFromBridge < bestDist then
-				bestDist, bestModel, bestRoot = distFromBridge, entry.model, entry.root
-			end
+			local d = (entry.root.Position - centerPos).Magnitude
+			if d <= bestDist then bestDist, bestModel, bestRoot = d, entry.model, entry.root end
 		end
 	end
 	return bestModel, bestDist, bestRoot
 end
 
--- Cari musuh terdekat dalam radius terbatas di sekitar waypoint tertentu
-local function findEnemyNearWaypoint(centerPos, radius)
-	if not centerPos then return nil, math.huge, nil end
-	local bestModel, bestDist, bestRoot = nil, (radius or WAYPOINT_SCAN_RADIUS), nil
-	for _, entry in ipairs(refreshEnemyCache(true)) do
-		if entry.model and entry.model.Parent and entry.root and entry.root.Parent and entry.hum and entry.hum.Health > 0 then
-			local dist = (entry.root.Position - centerPos).Magnitude
-			if dist <= bestDist then
-				bestDist = dist
-				bestModel = entry.model
-				bestRoot = entry.root
-			end
-		end
-	end
-	return bestModel, bestDist, bestRoot
-end
-
---------------------------------------------------------------------------------
--- 12. NAVIGATION & FARM LOOP ENGINE
---------------------------------------------------------------------------------
-local function hoverAbove(hrp, targetPart)
-	if state.closed or not hrp or not targetPart then return end
-	releaseWitchGateAnchor(hrp)
-	hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
-	hrp.CFrame = CFrame.lookAt(targetPart.Position + Vector3.new(0, tonumber(cfg.height) or 9, 0), targetPart.Position)
-	hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
-end
-
-local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
-	if state.bathariDurgaDefeated then return false end
-	if handleBridge1Stuck15s(hrp) then return true end
+-- Navigation & Farm Loop
+local function processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
+	if state.bathariDurgaDefeated or handleBridge1Stuck15s(hrp) then return not state.bathariDurgaDefeated end
 	if state.mode ~= "dungeon hijau" or state.closed or not state.running or not hrp or not hum then return false end
 	if isInPasetranDurga(hrp) or (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") then setStatusText("Gapura_BathariDurga / PVP ON -> Cek jembatan 1 & 2 OFF."); return false end
 	if isAtLawangKori(hrp) then state.bridge1Stopped = true end
@@ -1788,122 +1368,91 @@ local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 	local b1HasEnemy = hasEnemyNearBridge1()
 	if not state.bridge1Stopped and b1HasEnemy then
 		state.checkingBridgeId = 1
-		local bridgeEnemy, bridgeDist, bridgeRoot = findNearestHumanoidAroundPos(FIXED_BRIDGES[1].pos, JEMBATAN_1_LOCK_RADIUS)
-		if bridgeEnemy and bridgeRoot then
-			state.activeModel, state.activePart = bridgeEnemy, bridgeRoot
-			updateHeightForTarget(bridgeEnemy); applyEnemyHitboxExpansion(bridgeEnemy); hoverAbove(hrp, bridgeRoot)
+		local bEnemy, bDist, bRoot = findNearestEnemyAround(FIXED_BRIDGES[1].pos, JEMBATAN_1_LOCK_RADIUS, false)
+		if bEnemy and bRoot then
+			state.activeModel, state.activePart = bEnemy, bRoot
+			updateHeightForTarget(bEnemy); applyEnemyHitboxExpansion(bEnemy); teleportToLocation(hrp, bRoot.Position)
 			if tool then pcall(function() tool:Activate() end) end
 			tapPos(cfg.kerisPos)
-			setStatusText(string.format("Lock Jembatan 1: %s (%.0fm | Atas:%d)%s", bridgeEnemy.Name, bridgeDist, cfg.height, dodged and " | DODGE" or ""))
+			setStatusText(string.format("Lock Jembatan 1: %s (%.0fm | Atas:%d)%s", bEnemy.Name, bDist, cfg.height, dodged and " | DODGE" or ""))
 			return true
 		end
 	end
 
 	if hasAnyDetectedEnemy(false) and not (not state.bridge1Stopped and b1HasEnemy) then
-		state.emptyWaitStart, state.checkingBridgeId = nil, nil
-		return false
+		state.emptyWaitStart, state.checkingBridgeId = nil, nil; return false
 	end
 
-	local targetBridge = nil
-	if not state.bridge1Stopped then
-		targetBridge = FIXED_BRIDGES[1]
-	elseif not b1HasEnemy and not state.bridge2Stopped then
-		targetBridge = FIXED_BRIDGES[2]
-	end
-
+	local targetBridge = (not state.bridge1Stopped and FIXED_BRIDGES[1]) or ((not b1HasEnemy and not state.bridge2Stopped) and FIXED_BRIDGES[2]) or nil
 	if not targetBridge then
 		state.activeModel, state.activePart, state.checkingBridgeId = nil, nil, nil
-		updateHeightForTarget(nil); setStatusText("Cek Jembatan 1 & 2 selesai.")
-		return false
+		updateHeightForTarget(nil); setStatusText("Cek Jembatan 1 & 2 selesai."); return false
 	end
 
 	state.checkingBridgeId = targetBridge.id
 	if (hrp.Position - targetBridge.pos).Magnitude > cfg.bridgeRadius then
 		local zeroPaused, zeroMsg = checkZeroEnemyTeleportPause(targetBridge.name)
-		if zeroPaused then
-			setStatusText(zeroMsg)
-			return true
-		end
-		state.triggeringBridge, state.activeModel, state.activePart = true, nil, nil
-		releaseWitchGateAnchor(hrp)
+		if zeroPaused then setStatusText(zeroMsg); return true end
+		state.triggeringBridge, state.activeModel, state.activePart, hrp.Anchored = true, nil, nil, false
 		updateHeightForTarget(nil); restoreExpandedHitboxes(); setStatusText(string.format("Menuju %s...", targetBridge.name))
 		hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 		hrp.CFrame = CFrame.new(targetBridge.pos + Vector3.new(0, 6, 0))
 		hum:MoveTo(targetBridge.pos + Vector3.new(2, 0, 0))
-		task.wait(0.25)
-		state.triggeringBridge = false
-		return true
+		task.wait(0.25); state.triggeringBridge = false; return true
 	end
 
-	local bridgeEnemy, bridgeDist, bridgeRoot = findNearestHumanoidAroundPos(targetBridge.pos, cfg.bridgeHumRadius)
-	if bridgeEnemy and bridgeRoot then
-		state.activeModel, state.activePart = bridgeEnemy, bridgeRoot
-		updateHeightForTarget(bridgeEnemy); applyEnemyHitboxExpansion(bridgeEnemy); hoverAbove(hrp, bridgeRoot)
+	local bEnemy, bDist, bRoot = findNearestEnemyAround(targetBridge.pos, cfg.bridgeHumRadius, false)
+	if bEnemy and bRoot then
+		state.activeModel, state.activePart = bEnemy, bRoot
+		updateHeightForTarget(bEnemy); applyEnemyHitboxExpansion(bEnemy); teleportToLocation(hrp, bRoot.Position)
 		if tool then pcall(function() tool:Activate() end) end
 		tapPos(cfg.kerisPos)
-		setStatusText(string.format("%s: %s (%.0fm | Atas:%d)%s", targetBridge.name, bridgeEnemy.Name, bridgeDist, cfg.height, dodged and " | DODGE" or ""))
+		setStatusText(string.format("%s: %s (%.0fm | Atas:%d)%s", targetBridge.name, bEnemy.Name, bDist, cfg.height, dodged and " | DODGE" or ""))
 		return true
 	end
 
-	if targetBridge.id == 1 and hasEnemyNearBridge1() then
-		setStatusText("Masih ada musuh di area Jembatan 1 -> Fokus Jembatan 1")
-		return true
-	end
-
-	state.activeModel, state.activePart = nil, nil
+	if targetBridge.id == 1 and hasEnemyNearBridge1() then setStatusText("Masih ada musuh di area Jembatan 1 -> Fokus Jembatan 1"); return true end
+	state.activeModel, state.activePart, state.checkingBridgeId = nil, nil, nil
 	updateHeightForTarget(nil); restoreExpandedHitboxes()
-	if targetBridge.id == 1 then state.bridge1Stopped = true elseif targetBridge.id == 2 then state.bridge2Stopped = true end
-	state.checkingBridgeId = nil
+	if targetBridge.id == 1 then state.bridge1Stopped = true else state.bridge2Stopped = true end
 	setStatusText(string.format("%s habis -> Stop cek.", targetBridge.name))
 	return false
 end
 
-local function handleEmptyTargetWithDelay(char, hrp, hum, tool, dodged)
+local function handleEmptyTargetWithDelay(hrp, hum, tool, dodged)
 	if state.bathariDurgaDefeated then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
-		setStatusText(string.format("Bathari Durga kalah -> Skip cek jembatan 1 & 2%s", dodged and " | DODGE" or ""))
-		return false
+		setStatusText(string.format("Bathari Durga kalah -> Skip cek jembatan 1 & 2%s", dodged and " | DODGE" or "")); return false
 	end
 	if handleBridge1Stuck15s(hrp) then return true end
-	if updateWitchGateHold(hrp) then
-		setStatusText(string.format("Jembatan/Gerbang terbuka (anti jatuh)...%s", dodged and " | DODGE" or ""))
-		return false
-	end
+	if updateWitchGateHold(hrp) then setStatusText(string.format("Jembatan/Gerbang terbuka (anti jatuh)...%s", dodged and " | DODGE" or "")); return false end
 	if state.durgaDefeatedPvpOn and state.pvpStatus == "ON" then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
-		setStatusText(string.format("PVP ON: Cari andariwxyz / player tersisa%s", dodged and " | DODGE" or ""))
-		return false
+		setStatusText(string.format("PVP ON: Cari andariwxyz / player tersisa%s", dodged and " | DODGE" or "")); return false
 	end
 	if state.mode == "tengah" then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
-		setStatusText(string.format("Cari Kumbakarna/Indrajit (Tengah)%s", dodged and " | DODGE" or ""))
-		return false
+		setStatusText(string.format("Cari Kumbakarna/Indrajit (Tengah)%s", dodged and " | DODGE" or "")); return false
 	end
 	if isInPasetranDurga(hrp) then setStatusText(string.format("Gapura_BathariDurga (Skip Jembatan 1 & 2)%s", dodged and " | DODGE" or "")); return false end
 	if isAtLawangKori(hrp) then state.bridge1Stopped = true end
-
-	if not state.bridge1Stopped and hasEnemyNearBridge1() then
-		state.emptyWaitStart = nil
-		return processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
-	end
+	if not state.bridge1Stopped and hasEnemyNearBridge1() then state.emptyWaitStart = nil; return processBridgeCheckWhenEmpty(hrp, hum, tool, dodged) end
 
 	local sisaMusuh = getRemainingDungeonEnemiesFromGui()
 	if sisaMusuh ~= nil and sisaMusuh > 4 then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
-		setStatusText(string.format("Sisa %d musuh -> Mencari target di area", sisaMusuh))
-		return false
+		setStatusText(string.format("Sisa %d musuh -> Mencari target di area", sisaMusuh)); return false
 	end
 	if sisaMusuh == 4 then
 		if state.bridge1Stopped and state.bridge2Stopped then state.bridge1Stopped, state.bridge2Stopped = false, false end
-		state.emptyWaitStart = nil
-		setStatusText("Sisa 4 musuh -> Cek Jembatan 1 & 2")
-		return processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
+		state.emptyWaitStart = nil; setStatusText("Sisa 4 musuh -> Cek Jembatan 1 & 2")
+		return processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 	end
 	if hasAnyDetectedEnemy(false) then state.emptyWaitStart = nil; return false end
 	if state.bridge1Stopped and state.bridge2Stopped then state.emptyWaitStart = nil; setStatusText("Target kosong (Cek Jembatan 1 & 2 selesai)."); return false end
 
 	local now = os.clock()
-	if state.emptyWaitStart == nil then state.emptyWaitStart = now end
+	state.emptyWaitStart = state.emptyWaitStart or now
 	local elapsed = now - state.emptyWaitStart
 	if elapsed < cfg.bridgeDelay then
 		setStatusText(string.format("Target kosong -> Tunggu %.1fd cek %s", math.max(0.1, cfg.bridgeDelay - elapsed), state.bridge1Stopped and "jembatan 2" or "jembatan"))
@@ -1911,75 +1460,42 @@ local function handleEmptyTargetWithDelay(char, hrp, hum, tool, dodged)
 	end
 	if hasAnyDetectedEnemy(false) then state.emptyWaitStart = nil; return false end
 	state.emptyWaitStart = nil
-	return processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
+	return processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 end
 
--- Step rute berurutan 34 titik khusus mode dungeon hijau
-local function stepDungeonWaypointRoute(char, hrp, hum, tool, dodged)
+local function stepDungeonWaypointRoute(hrp, tool, dodged)
 	local totalWp = #DUNGEON_WAYPOINTS
-	if routeState.index < 1 or routeState.index > totalWp then
-		resetDungeonRoute(routeState.savedIndex or 1, false)
-	end
-
+	if routeState.index < 1 or routeState.index > totalWp then resetDungeonRoute(routeState.savedIndex or 1, false) end
 	local wpPos = DUNGEON_WAYPOINTS[routeState.index]
 	if not wpPos then return end
 
-	-- Catat titik ini sebagai titik terakhir yang aktif/dikunjungi
-	routeState.lastVisitedIndex = routeState.index
-	routeState.savedIndex = routeState.index
-
-	-- Scan musuh di sekitar titik waypoint ini terlebih dahulu
-	local enemyModel, enemyDist, enemyRoot = findEnemyNearWaypoint(wpPos, WAYPOINT_SCAN_RADIUS)
+	routeState.lastVisitedIndex, routeState.savedIndex = routeState.index, routeState.index
+	local enemyModel, enemyDist, enemyRoot = findNearestEnemyAround(wpPos, WAYPOINT_SCAN_RADIUS, true)
 	local enemyHum = enemyModel and (enemyModel:FindFirstChildOfClass("Humanoid") or enemyModel:FindFirstChildWhichIsA("Humanoid", true))
 
 	if enemyModel and enemyRoot and enemyHum and enemyHum.Health > 0 then
-		routeState.clearedAt = nil
-		routeState.zeroEnemyHoldStart = nil
-		state.emptyWaitStart, state.checkingBridgeId = nil, nil
+		routeState.clearedAt, routeState.zeroEnemyHoldStart, state.emptyWaitStart, state.checkingBridgeId = nil, nil, nil, nil
 		state.activeModel, state.activePart = enemyModel, enemyRoot
-		updateHeightForTarget(enemyModel)
-		applyEnemyHitboxExpansion(enemyModel)
-		teleportToLocation(hrp, enemyRoot.Position)
-
-		setStatusText(string.format(
-			"[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s",
-			routeState.index, totalWp, enemyModel.Name, enemyDist,
-			tool and tool.Name or "None", cfg.height,
-			dodged and " | DODGE" or ""
-		))
-
+		updateHeightForTarget(enemyModel); applyEnemyHitboxExpansion(enemyModel); teleportToLocation(hrp, enemyRoot.Position)
+		setStatusText(string.format("[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s", routeState.index, totalWp, enemyModel.Name, enemyDist, tool and tool.Name or "None", cfg.height, dodged and " | DODGE" or ""))
 		if tool then pcall(function() tool:Activate() end) end
 		tapPos(cfg.kerisPos)
 		return
 	end
 
-	-- Jika musuh tersisa 0, jeda teleport selama 15 detik
 	local zeroPaused, zeroMsg = checkZeroEnemyTeleportPause(string.format("Titik %d/%d", routeState.index, totalWp))
-	if zeroPaused then
-		setStatusText(zeroMsg)
-		return
-	end
+	if zeroPaused then setStatusText(zeroMsg); return end
 
-	-- Teleport ke titik waypoint aktif jika belum dekat dengan titik tersebut
 	if (hrp.Position - wpPos).Magnitude > WAYPOINT_ARRIVE_DIST then
-		routeState.clearedAt = nil
-		teleportToLocation(hrp, wpPos)
+		routeState.clearedAt = nil; teleportToLocation(hrp, wpPos)
 		setStatusText(string.format("TP Titik %d/%d (%.0f, %.0f, %.0f)", routeState.index, totalWp, wpPos.X, wpPos.Y, wpPos.Z))
 		return
 	end
 
-	-- Musuh di sekitar titik ini habis -> tunggu WAYPOINT_CLEAR_DELAY detik sebelum lanjut ke titik berikutnya
 	state.activeModel, state.activePart = nil, nil
-	updateHeightForTarget(nil)
-	restoreExpandedHitboxes()
-
+	updateHeightForTarget(nil); restoreExpandedHitboxes()
 	local now = os.clock()
-	if not routeState.clearedAt then
-		routeState.clearedAt = now
-		setStatusText(string.format("Titik %d/%d bersih -> Tunggu %.1fd...", routeState.index, totalWp, WAYPOINT_CLEAR_DELAY))
-		return
-	end
-
+	routeState.clearedAt = routeState.clearedAt or now
 	local waited = now - routeState.clearedAt
 	if waited < WAYPOINT_CLEAR_DELAY then
 		setStatusText(string.format("Titik %d/%d bersih -> Lanjut dalam %.1fd", routeState.index, totalWp, math.max(0.1, WAYPOINT_CLEAR_DELAY - waited)))
@@ -1989,33 +1505,27 @@ local function stepDungeonWaypointRoute(char, hrp, hum, tool, dodged)
 	routeState.clearedAt = nil
 	if routeState.index < totalWp then
 		routeState.index += 1
-		routeState.lastVisitedIndex = routeState.index
-		routeState.savedIndex = routeState.index
-		local nextPos = DUNGEON_WAYPOINTS[routeState.index]
-		teleportToLocation(hrp, nextPos)
+		routeState.lastVisitedIndex, routeState.savedIndex = routeState.index, routeState.index
+		teleportToLocation(hrp, DUNGEON_WAYPOINTS[routeState.index])
 		setStatusText(string.format("Lanjut ke Titik %d/%d", routeState.index, totalWp))
 	else
-		resetDungeonRoute(1, true)
-		teleportToLocation(hrp, DUNGEON_WAYPOINTS[1])
+		resetDungeonRoute(1, true); teleportToLocation(hrp, DUNGEON_WAYPOINTS[1])
 		setStatusText("Rute 34/34 selesai -> Ulang dari Titik 1/34")
 	end
 end
 
 local function resetFarmRuntimeStates()
 	state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart, state.lastExpandedModel, state.lastHealth = false, nil, nil, nil, nil, nil
-	state.witchGateHoldUntil = 0
-	routeState.zeroEnemyHoldStart = nil
-	resetBridge1StuckTimer()
-	local char = player.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	releaseWitchGateAnchor(hrp)
+	state.witchGateHoldUntil, routeState.zeroEnemyHoldStart, state.bridge1StuckAnchorPos, state.bridge1StuckSince = 0, nil, nil, nil
+	local _, hrp = getMyChar()
+	if hrp and hrp.Parent then hrp.Anchored = false end
 	if isNearSpawnOrigin(hrp) then
 		resetBridgeRulesOnReturnToSpawn()
 	elseif not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON" then
-		resetDurgaBridgeRules()
+		resetBridgeRulesOnReturnToSpawn()
 	else
-		local durgaDone = FIXED_BRIDGES.pasetranDurgaReached
-		state.bridge1Stopped, state.bridge2Stopped, state.checkingBridgeId = durgaDone or FIXED_BRIDGES.lawangKoriReached, durgaDone, nil
+		local d = FIXED_BRIDGES.pasetranDurgaReached
+		state.bridge1Stopped, state.bridge2Stopped, state.checkingBridgeId = d or FIXED_BRIDGES.lawangKoriReached, d, nil
 	end
 	state.lastEnemyCache, state.lastFallbackScan, state.lastAliveLocCacheClock = 0, 0, 0
 	updateHeightForTarget(nil)
@@ -2023,247 +1533,119 @@ end
 
 local function clearFarmActiveState()
 	state.emptyWaitStart, state.activeModel, state.activePart, state.lastHealth = nil, nil, nil, nil
-	state.witchGateHoldUntil = 0
-	routeState.zeroEnemyHoldStart = nil
-	resetBridge1StuckTimer()
-	local char = player.Character
-	releaseWitchGateAnchor(char and char:FindFirstChild("HumanoidRootPart"))
+	state.witchGateHoldUntil, routeState.zeroEnemyHoldStart, state.bridge1StuckAnchorPos, state.bridge1StuckSince = 0, nil, nil, nil
+	local char, hrp = getMyChar()
+	if hrp and hrp.Parent then hrp.Anchored = false end
 	updateHeightForTarget(nil); setCharacterCollisionForFarm(char, false); restoreExpandedHitboxes()
 end
 
---------------------------------------------------------------------------------
--- FOKUS: SCAN -> STOP SCAN -> HABISI MUSUH -> SCAN ULANG
--- (Mode Dungeon Hijau pakai Rute Waypoint | Mode Tengah pakai Scan Area)
---------------------------------------------------------------------------------
-local scanBatchState = {
-	locked = false,
-	queue = {},
-	currentModel = nil,
-}
+-- Batch Scan & Farm Step
+local scanBatchState = { locked = false, queue = {}, currentModel = nil }
 
-function scanBatchState.isBathariDurgaModel(model)
-	return isBathariDurgaModel(model)
-end
-
-function scanBatchState.isExcludedBossTarget(model)
-	return false
-end
-
-function scanBatchState.isValidScannedEnemy(entry, myPos)
-	if not entry or not entry.model or not entry.model.Parent then return false end
-	if not entry.hum or not entry.hum.Parent or entry.hum.Health <= 0 then return false end
-	if not entry.root or not entry.root.Parent then return false end
-	if myPos and ((myPos - entry.root.Position).Magnitude > cfg.enemyDetectRadius) then return false end
-	return true
+function scanBatchState.isValid(entry, myPos)
+	return entry and entry.model and entry.model.Parent and entry.hum and entry.hum.Parent and entry.hum.Health > 0
+		and entry.root and entry.root.Parent and (not myPos or (myPos - entry.root.Position).Magnitude <= cfg.enemyDetectRadius)
 end
 
 function scanBatchState.reset()
-	scanBatchState.locked = false
-	scanBatchState.currentModel = nil
+	scanBatchState.locked, scanBatchState.currentModel = false, nil
 	table.clear(scanBatchState.queue)
 end
 
-function scanBatchState.pruneQueue(myPos)
-	local aliveQueue = {}
+function scanBatchState.prune(myPos)
+	local alive, still = {}, false
 	for _, entry in ipairs(scanBatchState.queue) do
-		if scanBatchState.isValidScannedEnemy(entry, myPos) then
-			table.insert(aliveQueue, entry)
+		if scanBatchState.isValid(entry, myPos) then
+			table.insert(alive, entry)
+			if entry.model == scanBatchState.currentModel then still = true end
 		end
 	end
-	scanBatchState.queue = aliveQueue
-
-	if scanBatchState.currentModel then
-		local stillValid = false
-		for _, entry in ipairs(scanBatchState.queue) do
-			if entry.model == scanBatchState.currentModel then
-				stillValid = true
-				break
-			end
-		end
-		if not stillValid then
-			scanBatchState.currentModel = nil
-		end
-	end
-
-	if #scanBatchState.queue == 0 then
-		scanBatchState.locked = false
-		scanBatchState.currentModel = nil
-	end
-end
-
-function scanBatchState.performScan(myPos)
-	local rawList = refreshEnemyCache(true)
-	local candidates = {}
-
-	for _, entry in ipairs(rawList) do
-		if scanBatchState.isValidScannedEnemy(entry, myPos) then
-			local dist = myPos and (myPos - entry.root.Position).Magnitude or 0
-			table.insert(candidates, {
-				model = entry.model,
-				hum = entry.hum,
-				root = entry.root,
-				dist = dist,
-				isKumbakarna = entry.isKumbakarna,
-				isIndrajit = entry.isIndrajit,
-				isSrigala = entry.isSrigala,
-				isDurga = entry.isDurga,
-			})
-		end
-	end
-
-	table.sort(candidates, function(a, b)
-		if a.isDurga ~= b.isDurga then return a.isDurga end
-		if state.mode == "tengah" then
-			if cfg.prioKumbakarna and a.isKumbakarna ~= b.isKumbakarna then return a.isKumbakarna end
-			if cfg.prioIndrajit and a.isIndrajit ~= b.isIndrajit then return a.isIndrajit end
-		end
-		if cfg.prioSrigala and a.isSrigala ~= b.isSrigala then return a.isSrigala end
-		return a.dist < b.dist
-	end)
-
-	table.clear(scanBatchState.queue)
-	for _, item in ipairs(candidates) do
-		table.insert(scanBatchState.queue, item)
-	end
-
-	scanBatchState.locked = (#scanBatchState.queue > 0)
-	scanBatchState.currentModel = scanBatchState.queue[1] and scanBatchState.queue[1].model or nil
-end
-
-function scanBatchState.getNextTarget(myPos)
-	scanBatchState.pruneQueue(myPos)
-
-	if not scanBatchState.locked and #scanBatchState.queue == 0 then
-		scanBatchState.performScan(myPos)
-	end
-
-	if #scanBatchState.queue > 0 then
-		local chosen = scanBatchState.queue[1]
-		scanBatchState.currentModel = chosen.model
-		local d = myPos and (myPos - chosen.root.Position).Magnitude or 0
-		return chosen.model, d, chosen.root, chosen.root.Position, true
-	end
-
-	return nil, math.huge, nil, nil, false
+	scanBatchState.queue = alive
+	if not still then scanBatchState.currentModel = nil end
+	if #scanBatchState.queue == 0 then scanBatchState.locked, scanBatchState.currentModel = false, nil end
 end
 
 function scanBatchState.step(char, hrp, hum)
 	if not char or not hrp or not hum or hum.Health <= 0 then
-		scanBatchState.reset()
-		clearFarmActiveState()
-		setStatusText("Waiting character...")
-		return
+		scanBatchState.reset(); clearFarmActiveState(); setStatusText("Waiting character..."); return
 	end
-
-	setCharacterCollisionForFarm(char, true)
-	stabilizeCharacterAntiFling(char, hrp, hum)
+	setCharacterCollisionForFarm(char, true); stabilizeCharacterAntiFling(hrp, hum)
 	if handleSpawnOriginRules(hrp, hum) then return end
-
 	if state.lastHealth == nil then state.lastHealth = hum.Health end
-	local dodged = triggerAutoDodge(char, hrp, hum)
+	local dodged = triggerAutoDodge(hrp, hum)
 	local tool = lockSlotOneWeapon(char, hum)
 
-	-- Mode Dungeon Hijau: ikuti rute 34 titik waypoint berurutan
-	if state.mode == "dungeon hijau" then
-		stepDungeonWaypointRoute(char, hrp, hum, tool, dodged)
-		return
+	if state.mode == "dungeon hijau" then stepDungeonWaypointRoute(hrp, tool, dodged); return end
+	if handleBridge1Stuck15s(hrp) then return end
+
+	local myPos = hrp.Position
+	scanBatchState.prune(myPos)
+	if not scanBatchState.locked and #scanBatchState.queue == 0 then
+		local cand = {}
+		for _, e in ipairs(refreshEnemyCache(true)) do
+			if scanBatchState.isValid(e, myPos) then
+				table.insert(cand, { model = e.model, hum = e.hum, root = e.root, dist = (myPos - e.root.Position).Magnitude, isKumbakarna = e.isKumbakarna, isIndrajit = e.isIndrajit, isSrigala = e.isSrigala, isDurga = e.isDurga })
+			end
+		end
+		table.sort(cand, function(a, b)
+			if a.isDurga ~= b.isDurga then return a.isDurga end
+			if cfg.prioKumbakarna and a.isKumbakarna ~= b.isKumbakarna then return a.isKumbakarna end
+			if cfg.prioIndrajit and a.isIndrajit ~= b.isIndrajit then return a.isIndrajit end
+			if cfg.prioSrigala and a.isSrigala ~= b.isSrigala then return a.isSrigala end
+			return a.dist < b.dist
+		end)
+		scanBatchState.queue, scanBatchState.locked = cand, (#cand > 0)
+		scanBatchState.currentModel = cand[1] and cand[1].model or nil
 	end
 
-	-- Mode Tengah: scan area & prioritas bos tengah
-	if handleBridge1Stuck15s(hrp) then return end
-	prepareSafePointBeforeLaunch(hrp, hum)
-
-	local targetModel, targetDist, targetPart, tpPos, scanPaused = scanBatchState.getNextTarget(hrp.Position)
-	local targetHum = targetModel and (targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true))
-
-	if targetModel and targetPart and targetHum and targetHum.Health > 0 then
-		routeState.zeroEnemyHoldStart = nil
-		state.emptyWaitStart, state.checkingBridgeId = nil, nil
-		state.activeModel, state.activePart = targetModel, targetPart
-		updateHeightForTarget(targetModel)
-		applyEnemyHitboxExpansion(targetModel)
-		hoverAbove(hrp, targetPart)
-
-		local ultFired = triggerUltimateIfReady(char)
-		local sisaBatch = #scanBatchState.queue
-		setStatusText(string.format(
-			"[SCAN STOP | Sisa:%d] %s (%.0fm)\nTool: %s | Atas: %d%s%s",
-			sisaBatch,
-			targetModel.Name,
-			targetDist,
-			tool and tool.Name or "None",
-			cfg.height,
-			ultFired and " | ULT:R" or "",
-			dodged and " | DODGE" or ""
-		))
-
+	local chosen = scanBatchState.queue[1]
+	if chosen and chosen.hum and chosen.hum.Health > 0 then
+		scanBatchState.currentModel, routeState.zeroEnemyHoldStart, state.emptyWaitStart, state.checkingBridgeId = chosen.model, nil, nil, nil
+		state.activeModel, state.activePart = chosen.model, chosen.root
+		updateHeightForTarget(chosen.model); applyEnemyHitboxExpansion(chosen.model); teleportToLocation(hrp, chosen.root.Position)
+		local ultFired = triggerUltimateIfReady()
+		setStatusText(string.format("[SCAN STOP | Sisa:%d] %s (%.0fm)\nTool: %s | Atas: %d%s%s", #scanBatchState.queue, chosen.model.Name, (myPos - chosen.root.Position).Magnitude, tool and tool.Name or "None", cfg.height, ultFired and " | ULT:R" or "", dodged and " | DODGE" or ""))
 		if tool then pcall(function() tool:Activate() end) end
 		tapPos(cfg.kerisPos)
 	else
-		scanBatchState.pruneQueue(hrp.Position)
-		state.activeModel, state.activePart = nil, nil
-		updateHeightForTarget(nil)
-		restoreExpandedHitboxes()
-		triggerUltimateIfReady(char)
-
+		scanBatchState.prune(myPos); state.activeModel, state.activePart = nil, nil
+		updateHeightForTarget(nil); restoreExpandedHitboxes(); triggerUltimateIfReady()
 		local zeroPaused, zeroMsg = checkZeroEnemyTeleportPause("Mode Tengah")
-		if zeroPaused then
-			setStatusText(zeroMsg)
-			return
-		end
-
-		if not scanPaused and #scanBatchState.queue == 0 then
-			setStatusText("Musuh batch habis -> Scan ulang...")
-		end
-		handleEmptyTargetWithDelay(char, hrp, hum, tool, dodged)
+		if zeroPaused then setStatusText(zeroMsg); return end
+		if not scanBatchState.locked and #scanBatchState.queue == 0 then setStatusText("Musuh batch habis -> Scan ulang...") end
+		handleEmptyTargetWithDelay(hrp, hum, tool, dodged)
 	end
 end
 
---------------------------------------------------------------------------------
--- 13. EVENT LISTENERS & UI BINDINGS
---------------------------------------------------------------------------------
+-- Events & UI Bindings
 local function hookCharacterLifecycle(newChar)
 	for _, conn in ipairs(collections.charConnections) do pcall(function() conn:Disconnect() end) end
 	table.clear(collections.charConnections)
 	if not newChar then return end
-	local bp = player:FindFirstChild("Backpack")
-
 	table.insert(collections.charConnections, newChar.ChildAdded:Connect(function(child)
-		if state.closed then return end
-		if child:IsA("Tool") then
-			if isBowOrArrowTool(child) and state.running then
-				task.defer(function()
-					if state.closed or not state.running or not child.Parent then return end
-					local currentBp = player:FindFirstChild("Backpack") or bp
-					if currentBp and child.Parent == newChar then child.Parent = currentBp end
-					local hum = newChar:FindFirstChildOfClass("Humanoid")
-					if hum and hum.Health > 0 then lockSlotOneWeapon(newChar, hum) end
-				end)
-			else
-				setActiveWeaponChoice(child)
-			end
+		if state.closed or not child:IsA("Tool") then return end
+		if isBowOrArrowTool(child) and state.running then
+			task.defer(function()
+				local bp = player:FindFirstChild("Backpack")
+				if not state.closed and state.running and child.Parent == newChar and bp then child.Parent = bp end
+				local hum = newChar:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then lockSlotOneWeapon(newChar, hum) end
+			end)
+		else
+			setActiveWeaponChoice(child)
 		end
 	end))
 end
 
 local function switchMenuMode(newMode)
 	if state.closed or state.mode == newMode then return end
-	state.mode, state.emptyWaitStart, state.triggeringBridge = newMode, nil, false
-	state.witchGateHoldUntil = 0
-	resetBridge1StuckTimer()
-	scanBatchState.reset()
-	if newMode == "dungeon hijau" then
-		routeState.clearedAt = nil
-		routeState.zeroEnemyHoldStart = nil
-	end
-	local char = player.Character
-	releaseWitchGateAnchor(char and char:FindFirstChild("HumanoidRootPart"))
-	syncMenuTabsUI()
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if isNearSpawnOrigin(hrp) then
+	state.mode, state.emptyWaitStart, state.triggeringBridge, state.witchGateHoldUntil = newMode, nil, false, 0
+	state.bridge1StuckAnchorPos, state.bridge1StuckSince, routeState.clearedAt, routeState.zeroEnemyHoldStart = nil, nil, nil, nil
+	scanBatchState.reset(); syncMenuTabsUI()
+	local _, hrp = getMyChar()
+	if hrp and hrp.Parent then hrp.Anchored = false end
+	if isNearSpawnOrigin(hrp) or (not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON") then
 		resetBridgeRulesOnReturnToSpawn()
-	elseif not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON" then
-		resetDurgaBridgeRules()
 	else
 		local d = FIXED_BRIDGES.pasetranDurgaReached
 		state.bridge1Stopped, state.bridge2Stopped, state.checkingBridgeId = d or FIXED_BRIDGES.lawangKoriReached, d, nil
@@ -2276,38 +1658,29 @@ bindClick(ui.menuTengahBtn, function() switchMenuMode("tengah") end)
 
 bindClick(ui.miniBtn, function()
 	if state.closed then return end
-	state.minimizedMode = true
-	ui.frame.Visible = false
+	state.minimizedMode, ui.frame.Visible = true, false
 	ui.restoreBtn.AnchorPoint, ui.restoreBtn.Position, ui.restoreBtn.Visible = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), true
-	app.renderStatusPanel()
-	app.refreshHistoryMenuUI()
-	positionMinimizedStatusAndHistory()
-	ui.miniStatusFrame.Visible = true
-	ui.historyFrame.Visible = true
+	app.renderStatusPanel(); app.refreshHistoryMenuUI(); positionMinimizedStatusAndHistory()
+	ui.miniStatusFrame.Visible, ui.historyFrame.Visible = true, true
 end)
 
 bindClick(ui.restoreBtn, function()
 	if state.closed then return end
-	state.minimizedMode = false
-	ui.restoreBtn.Visible = false
-	ui.miniStatusFrame.Visible = false
-	ui.historyFrame.Visible = false
+	state.minimizedMode, ui.restoreBtn.Visible, ui.miniStatusFrame.Visible, ui.historyFrame.Visible = false, false, false, false
 	app.syncMainMenuHeight(); centerMainMenu(); ui.frame.Visible = true
 end)
 
 bindClick(ui.closeBtn, function()
 	if state.closed then return end
-	updateFarmDurationTracker()
-	scanBatchState.reset()
+	updateFarmDurationTracker(); scanBatchState.reset()
 	state.closed, state.running, state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart, state.minimizedMode = true, false, false, nil, nil, nil, false
-	state.witchGateHoldUntil = 0
-	resetBridge1StuckTimer()
+	state.witchGateHoldUntil, state.bridge1StuckAnchorPos, state.bridge1StuckSince = 0, nil, nil
 	setCharacterCollisionForFarm(player.Character, false); restoreExpandedHitboxes()
-	if fps.enabled then app.applyFpsBoost(false) end
-	for _, conn in ipairs(collections.charConnections) do pcall(function() conn:Disconnect() end) end
-	for _, conn in ipairs(collections.configListConnections) do pcall(function() conn:Disconnect() end) end
-	for _, conn in ipairs(collections.connections) do pcall(function() conn:Disconnect() end) end
-	table.clear(collections.charConnections); table.clear(collections.configListConnections); table.clear(collections.connections)
+	if state.fpsEnabled then app.applyFpsBoost(false) end
+	for _, list in ipairs({ collections.charConnections, collections.configListConnections, collections.connections }) do
+		for _, conn in ipairs(list) do pcall(function() conn:Disconnect() end) end
+		table.clear(list)
+	end
 	pcall(function() ui.gui:Destroy() end)
 end)
 
@@ -2318,25 +1691,25 @@ bindClick(ui.historyBtn, function()
 		if state.minimizedMode then
 			positionMinimizedStatusAndHistory()
 		else
-			local mainPos, mainSize, cam = ui.frame.AbsolutePosition, ui.frame.AbsoluteSize, Workspace.CurrentCamera
-			local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
-			local targetX = mainPos.X + mainSize.X + 8
-			if targetX + PANEL_W > vp.X - 4 then targetX = math.max(4, mainPos.X - PANEL_W - 8) end
-			ui.historyFrame.Position = UDim2.fromOffset(math.floor(targetX), math.floor(mainPos.Y))
+			local mainPos, mainSize = ui.frame.AbsolutePosition, ui.frame.AbsoluteSize
+			local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
+			local x = mainPos.X + mainSize.X + 8
+			if x + PANEL_W > vp.X - 4 then x = math.max(4, mainPos.X - PANEL_W - 8) end
+			ui.historyFrame.Position = UDim2.fromOffset(math.floor(x), math.floor(mainPos.Y))
 		end
 		app.refreshHistoryMenuUI()
 	end
 end)
 
 bindClick(ui.histCloseBtn, function() ui.historyFrame.Visible = false end)
-bindClick(ui.fpsBoostBtn, function() if not state.closed then app.applyFpsBoost(not fps.enabled); setStatusText(fps.enabled and "FPS Boost Ekstrem: ON" or "FPS Boost Ekstrem: OFF") end end)
+bindClick(ui.fpsBoostBtn, function() if not state.closed then app.applyFpsBoost(not state.fpsEnabled); setStatusText(state.fpsEnabled and "FPS Boost Ekstrem: ON" or "FPS Boost Ekstrem: OFF") end end)
 bindClick(ui.hMinus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) - 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
 bindClick(ui.hPlus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) + 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
 
 bindClick(ui.saveCfgBtn, function()
 	if state.closed then return end
 	local name = ui.configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
-	if name == "" then setStatusText("Nama config tidak boleh kosong.") return end
+	if name == "" then setStatusText("Nama config tidak boleh kosong."); return end
 	collections.configsStore.items[name], collections.configsStore.activeName, state.selectedConfig = buildCurrentConfigData(), name, name
 	persistConfigsToStorage(); app.refreshConfigListUI(); setStatusText("Config disimpan: " .. name)
 end)
@@ -2344,7 +1717,7 @@ end)
 bindClick(ui.editCfgBtn, function()
 	if state.closed then return end
 	local newName = ui.configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
-	if newName == "" then setStatusText("Isi nama config untuk di-edit.") return end
+	if newName == "" then setStatusText("Isi nama config untuk di-edit."); return end
 	if state.selectedConfig and collections.configsStore.items[state.selectedConfig] and state.selectedConfig ~= newName then collections.configsStore.items[state.selectedConfig] = nil end
 	collections.configsStore.items[newName], collections.configsStore.activeName, state.selectedConfig = buildCurrentConfigData(), newName, newName
 	persistConfigsToStorage(); app.refreshConfigListUI(); setStatusText("Config di-edit: " .. newName)
@@ -2354,14 +1727,14 @@ bindClick(ui.delCfgBtn, function()
 	if state.closed then return end
 	local targetName = ui.configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
 	if targetName == "" then targetName = state.selectedConfig end
-	if not targetName or not collections.configsStore.items[targetName] then setStatusText("Config tidak ditemukan.") return end
+	if not targetName or not collections.configsStore.items[targetName] then setStatusText("Config tidak ditemukan."); return end
 	collections.configsStore.items[targetName] = nil
-	local remaining = {}
-	for k in pairs(collections.configsStore.items) do table.insert(remaining, k) end
-	table.sort(remaining)
-	if #remaining > 0 then
-		state.selectedConfig, collections.configsStore.activeName, ui.configNameBox.Text = remaining[1], remaining[1], remaining[1]
-		applyConfigData(collections.configsStore.items[remaining[1]])
+	local rem = {}
+	for k in pairs(collections.configsStore.items) do table.insert(rem, k) end
+	table.sort(rem)
+	if #rem > 0 then
+		state.selectedConfig, collections.configsStore.activeName, ui.configNameBox.Text = rem[1], rem[1], rem[1]
+		applyConfigData(collections.configsStore.items[rem[1]])
 	else
 		state.selectedConfig, collections.configsStore.activeName, ui.configNameBox.Text, collections.configsStore.items["Default"] = "Default", "Default", "Default", buildCurrentConfigData()
 	end
@@ -2373,41 +1746,26 @@ bindClick(ui.toggleBtn, function()
 	state.running = not state.running
 	if state.running then
 		local resumeIdx = math.clamp(routeState.savedIndex or routeState.lastVisitedIndex or routeState.index or 1, 1, #DUNGEON_WAYPOINTS)
-		routeState.index = resumeIdx
-		routeState.savedIndex = resumeIdx
-		routeState.lastVisitedIndex = resumeIdx
-		routeState.clearedAt = nil
-		routeState.zeroEnemyHoldStart = nil
-
+		routeState.index, routeState.savedIndex, routeState.lastVisitedIndex, routeState.clearedAt, routeState.zeroEnemyHoldStart = resumeIdx, resumeIdx, resumeIdx, nil, nil
 		state.elapsed, state.lastTick = 0, os.clock()
-		scanBatchState.reset()
-		resetFarmRuntimeStates(); setCharacterCollisionForFarm(player.Character, true); scanWorkspaceForEnemies()
+		scanBatchState.reset(); resetFarmRuntimeStates(); setCharacterCollisionForFarm(player.Character, true); scanWorkspaceForEnemies()
 		ui.toggleBtn.Text, ui.toggleBtn.BackgroundColor3 = "FARM: ON", Color3.fromRGB(45, 160, 75)
 		app.renderStatusPanel()
-
 		task.spawn(function()
 			while state.running and not state.closed do
 				local okTick, errTick = pcall(function()
 					local char, hrp, hum = getMyChar()
-					if char and hrp and hum then
-						scanBatchState.step(char, hrp, hum)
-					else
-						scanBatchState.reset()
-						clearFarmActiveState()
-						setStatusText("Waiting character...")
-					end
+					if char and hrp and hum then scanBatchState.step(char, hrp, hum)
+					else scanBatchState.reset(); clearFarmActiveState(); setStatusText("Waiting character...") end
 					app.renderStatusPanel()
 				end)
 				if not okTick then setStatusText("Loop recover: " .. tostring(errTick):sub(1, 32)) end
 				task.wait(0.35)
 			end
-			scanBatchState.reset()
-			updateFarmDurationTracker(); clearFarmActiveState(); setStatusText("Status: Idle")
+			scanBatchState.reset(); updateFarmDurationTracker(); clearFarmActiveState(); setStatusText("Status: Idle")
 		end)
 	else
-		saveCurrentWaypointProgress()
-		scanBatchState.reset()
-		updateFarmDurationTracker()
+		saveCurrentWaypointProgress(); scanBatchState.reset(); updateFarmDurationTracker()
 		ui.toggleBtn.Text, ui.toggleBtn.BackgroundColor3 = "FARM: OFF", Color3.fromRGB(175, 45, 45)
 		clearFarmActiveState()
 		setStatusText(string.format("Status: Idle (Save Titik %d/%d)", routeState.savedIndex, #DUNGEON_WAYPOINTS))
@@ -2421,19 +1779,11 @@ table.insert(collections.connections, Workspace:GetAttributeChangedSignal("PvP")
 end))
 
 table.insert(collections.connections, player.CharacterAdded:Connect(function(newChar)
-	state.collisionDisabledActive = false
-	table.clear(collections.savedCharCollide)
-	scanBatchState.reset()
-	hookCharacterLifecycle(newChar)
+	state.collisionDisabledActive = false; table.clear(collections.savedCharCollide); scanBatchState.reset(); hookCharacterLifecycle(newChar)
 	task.spawn(function()
 		local hrp = newChar:WaitForChild("HumanoidRootPart", 10)
 		local hum = newChar:FindFirstChildOfClass("Humanoid") or newChar:WaitForChild("Humanoid", 10)
-		if hrp and not state.closed then
-			resetFarmRuntimeStates()
-			if state.running and hum then
-				handleSpawnOriginRules(hrp, hum)
-			end
-		end
+		if hrp and not state.closed then resetFarmRuntimeStates(); if state.running and hum then handleSpawnOriginRules(hrp, hum) end end
 	end)
 	logPvpStatusIfChanged(true)
 end))
@@ -2441,29 +1791,24 @@ end))
 table.insert(collections.connections, Workspace.DescendantAdded:Connect(function(desc)
 	if state.closed then return end
 	if desc:IsA("Humanoid") then
-		local enemyModel = (desc.Parent and desc.Parent:IsA("Model")) and desc.Parent or findEnemyModelAncestor(desc)
-		if enemyModel and enemyModel ~= player.Character and not Players:GetPlayerFromCharacter(enemyModel) and not isExcludedTarget(enemyModel, desc) then collections.trackedHumanoids[enemyModel] = desc end
-	elseif desc:IsA("Model") then registerPotentialEnemy(desc) end
+		local m = (desc.Parent and desc.Parent:IsA("Model")) and desc.Parent or findEnemyModelAncestor(desc)
+		if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcludedTarget(m, desc) then collections.trackedHumanoids[m] = desc end
+	elseif desc:IsA("Model") and not Players:GetPlayerFromCharacter(desc) then
+		local hum = desc:FindFirstChildOfClass("Humanoid") or desc:FindFirstChildWhichIsA("Humanoid", true)
+		if hum and hum.Health > 0 and not isExcludedTarget(desc, hum) then collections.trackedHumanoids[desc] = hum end
+	end
 end))
 
 table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 	if state.closed then return end
 	if state.running then updateFarmDurationTracker() end
 	logPvpStatusIfChanged(false)
-	local char, hrp, hum = getMyChar()
-	if not char or not hrp or not hum then return end
+	local _, hrp, hum = getMyChar()
+	if not hrp or not hum then return end
 	if state.running then
-		setCharacterCollisionForFarm(char, true)
-		stabilizeCharacterAntiFling(char, hrp, hum)
-		if handleSpawnOriginRules(hrp, hum) then
-			return
-		end
-		if state.mode ~= "dungeon hijau" then
-			if handleBridge1Stuck15s(hrp) then
-				return
-			end
-			prepareSafePointBeforeLaunch(hrp, hum)
-		end
+		setCharacterCollisionForFarm(player.Character, true); stabilizeCharacterAntiFling(hrp, hum)
+		if handleSpawnOriginRules(hrp, hum) then return end
+		if state.mode ~= "dungeon hijau" and handleBridge1Stuck15s(hrp) then return end
 	end
 
 	local now = os.clock()
@@ -2472,30 +1817,28 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 		local locName = getCurrentLocationName(hrp)
 		if locName and locName ~= state.lastLocName then
 			state.lastLocName = locName
-			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) then
-				if not state.bathariDurgaDefeated and hasKeyword(tostring(locName):lower(), KEYWORDS.lawangKoriArea) then
-					lockLawangKoriReached()
-				end
+			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) and not state.bathariDurgaDefeated and hasKeyword(tostring(locName):lower(), KEYWORDS.lawangKoriArea) then
+				lockLawangKoriReached()
 			end
 		end
 	end
 
 	if not state.running or state.triggeringBridge then return end
-	if (now - state.lastHbDodge) >= 0.25 then state.lastHbDodge = now; triggerAutoDodge(char, hrp, hum) end
+	if (now - state.lastHbDodge) >= 0.25 then state.lastHbDodge = now; triggerAutoDodge(hrp, hum) end
 
 	if state.activeModel and state.activeModel.Parent and state.activePart and state.activePart.Parent then
-		local activeHum = state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)
-		if activeHum and activeHum.Health > 0 then
+		local aHum = state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)
+		if aHum and aHum.Health > 0 then
 			updateHeightForTarget(state.activeModel)
-			if state.mode == "dungeon hijau" then
-				teleportToLocation(hrp, state.activePart.Position)
-			else
-				hoverAbove(hrp, state.activePart)
-			end
+			teleportToLocation(hrp, state.activePart.Position)
 		else
-			checkAndMarkBathariDurgaDefeated(hrp, state.activeModel)
-			if not state.bathariDurgaDefeated and state.mode ~= "dungeon hijau" and state.checkingBridgeId ~= nil and state.activePart and state.activePart.Parent then
-				holdCharacterAtWitchOnDefeat(hrp, state.activePart.Position)
+			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) and state.activeModel and hasKeyword(state.activeModel.Name:lower(), KEYWORDS.durgaArea) then
+				disableBridgeChecksAfterDurgaDefeated()
+			elseif not state.bathariDurgaDefeated and state.mode ~= "dungeon hijau" and state.checkingBridgeId ~= nil and state.activePart and state.activePart.Parent then
+				state.witchGateHoldUntil = os.clock() + 3.0
+				hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+				hrp.CFrame = CFrame.new(state.activePart.Position + Vector3.new(0, tonumber(cfg.height) or 9, 0))
+				hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity, hrp.Anchored = Vector3.zero, Vector3.zero, true
 			end
 			state.activeModel, state.activePart, state.lastEnemyCache = nil, nil, 0
 			updateHeightForTarget(nil)
@@ -2503,262 +1846,127 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 	else
 		state.activeModel, state.activePart = nil, nil
 		updateHeightForTarget(nil)
-		if not state.bathariDurgaDefeated and state.mode ~= "dungeon hijau" then
-			updateWitchGateHold(hrp)
-		else
-			releaseWitchGateAnchor(hrp)
-		end
+		if not state.bathariDurgaDefeated and state.mode ~= "dungeon hijau" then updateWitchGateHold(hrp) else hrp.Anchored = false end
 	end
 end))
 
---------------------------------------------------------------------------------
--- 14. CONSOLE LOG: KOORDINAT, STAGE / TINGKAT & SCAN MUSUH STAGE 1 / TINGKAT 1
---------------------------------------------------------------------------------
-function logState.extractStageOrTingkatFromText(raw)
+-- Console Log
+local function extractStageText(raw)
 	if type(raw) ~= "string" then return nil end
 	local clean = raw:gsub("^%s+", ""):gsub("%s+$", "")
 	if clean == "" or string.find(clean:lower(), "level", 1, true) then return nil end
 	for _, prefix in ipairs({ "Stage", "Tingkat", "Tahap", "Wave" }) do
-		local pat = "[" .. prefix:sub(1, 1):lower() .. prefix:sub(1, 1):upper() .. "]" .. prefix:sub(2) .. "%s*[:#%-]?%s*[%w%s%-]+"
-		local m = string.match(clean, pat)
+		local m = string.match(clean, "[" .. prefix:sub(1, 1):lower() .. prefix:sub(1, 1):upper() .. "]" .. prefix:sub(2) .. "%s*[:#%-]?%s*[%w%s%-]+")
 		if m then return m:gsub("%s+$", "") end
 	end
 	return nil
 end
 
-function logState.logPlayerCoordinate(force)
+local function logPlayerCoordinate(force)
 	if state.closed then return end
 	local now = os.clock()
-	if not force and (now - logState.pos.lastPrint) < logState.pos.minInterval then return end
-
-	local char = player and player.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not hrp or not hrp:IsA("BasePart") then
-		if not logState.pos.noCharLogged then
-			logState.pos.noCharLogged = true
-			pcall(function() print("[BUTO][POS] Menunggu karakter / HumanoidRootPart...") end)
-		end
+	if not force and (now - state.logPosPrint) < 1.0 then return end
+	local _, hrp = getMyChar()
+	if not hrp then
+		if not state.logNoChar then state.logNoChar = true; pcall(function() print("[BUTO][POS] Menunggu karakter / HumanoidRootPart...") end) end
 		return
 	end
-
-	logState.pos.noCharLogged = false
-	local pos = hrp.Position
-	local movedEnough = (not logState.pos.lastPos) or ((pos - logState.pos.lastPos).Magnitude >= logState.pos.moveThreshold)
-	if not force and not movedEnough then return end
-
-	logState.pos.lastPos = pos
-	logState.pos.lastPrint = now
-
-	local locName = getCurrentLocationName(hrp) or state.lastLocName or "-"
-	pcall(function()
-		print(string.format(
-			"[BUTO][POS] X: %.1f | Y: %.1f | Z: %.1f | Zona: %s | Waypoint: %d/%d",
-			pos.X, pos.Y, pos.Z, tostring(locName), routeState.index, #DUNGEON_WAYPOINTS
-		))
-	end)
+	state.logNoChar = false
+	if not force and state.logPosLast and (hrp.Position - state.logPosLast).Magnitude < 2.0 then return end
+	state.logPosLast, state.logPosPrint = hrp.Position, now
+	pcall(function() print(string.format("[BUTO][POS] X: %.1f | Y: %.1f | Z: %.1f | Zona: %s | Waypoint: %d/%d", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tostring(getCurrentLocationName(hrp) or state.lastLocName or "-"), routeState.index, #DUNGEON_WAYPOINTS)) end)
 end
 
-function logState.detectCurrentStageOrTingkat()
+local function detectStage()
 	local now = os.clock()
-	if (now - state.lastGuiStagePoll) < 1.0 and state.cachedGuiStage ~= nil then
-		return state.cachedGuiStage.stage, state.cachedGuiStage.src
-	end
+	if (now - state.lastGuiStagePoll) < 1.0 and state.cachedGuiStage then return state.cachedGuiStage.stage, state.cachedGuiStage.src end
 	state.lastGuiStagePoll = now
-
-	local char = player and player.Character or nil
-	local stageLabel, sourceLabel = nil, nil
-
-	for _, obj in ipairs({ Workspace, player, char }) do
-		if obj and typeof(obj) == "Instance" then
-			for attrName, attrVal in pairs(obj:GetAttributes()) do
-				local aLow = tostring(attrName):lower()
-				if not string.find(aLow, "level", 1, true) and (
-					string.find(aLow, "stage", 1, true) or string.find(aLow, "tingkat", 1, true)
-					or string.find(aLow, "tahap", 1, true) or string.find(aLow, "wave", 1, true)
-					or string.find(aLow, "zone", 1, true) or string.find(aLow, "area", 1, true)
-					or string.find(aLow, "location", 1, true)
-				) then
-					local valStr = tostring(attrVal)
-					if valStr ~= "" then
-						local parsed = logState.extractStageOrTingkatFromText(valStr)
-						if parsed then stageLabel = parsed
-						elseif string.find(aLow, "tingkat", 1, true) then stageLabel = "Tingkat " .. valStr
-						elseif string.find(aLow, "tahap", 1, true) then stageLabel = "Tahap " .. valStr
-						elseif string.find(aLow, "wave", 1, true) then stageLabel = "Wave " .. valStr
-						else stageLabel = "Stage " .. valStr end
-						sourceLabel = "Attr:" .. obj.Name .. "." .. tostring(attrName)
-						break
-					end
-				end
-			end
-		end
-		if stageLabel then break end
-	end
-
-	if not stageLabel and playerGui then
-		for _, desc in ipairs(playerGui:GetDescendants()) do
-			if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible then
-				local parsed = logState.extractStageOrTingkatFromText(desc.Text)
-				if parsed then
-					stageLabel, sourceLabel = parsed, "GUI:" .. desc.Name
-					break
-				end
-			end
-		end
-	end
-
-	if not stageLabel then
-		if state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then
-			stageLabel, sourceLabel = "Tingkat Puncak (Gapura Bathari Durga)", "Zona:Durga"
-		elseif FIXED_BRIDGES.lawangKoriReached then
-			stageLabel, sourceLabel = "Tingkat Lawang Kori", "Zona:LawangKori"
-		elseif state.checkingBridgeId == 1 then
-			stageLabel, sourceLabel = "Tingkat Jembatan 1", "Jembatan:1"
-		elseif state.checkingBridgeId == 2 then
-			stageLabel, sourceLabel = "Tingkat Jembatan 2", "Jembatan:2"
-		elseif state.mode == "dungeon hijau" then
-			stageLabel, sourceLabel = string.format("Stage Dungeon Hijau (Titik %d/%d)", routeState.index, #DUNGEON_WAYPOINTS), "Mode:DungeonHijau"
-		else
-			stageLabel, sourceLabel = "Stage Area Tengah", "Mode:Tengah"
-		end
-	end
-
-	state.cachedGuiStage = { stage = stageLabel, src = sourceLabel }
-	return stageLabel, sourceLabel
-end
-
-function logState.logStageOrTingkat(force)
-	if state.closed then return end
-	local now = os.clock()
-	if not force and (now - logState.stage.lastPoll) < 1.0 then return end
-	logState.stage.lastPoll = now
-
-	local okDet, stageName, src = pcall(logState.detectCurrentStageOrTingkat)
-	if not okDet then return end
-
-	local sisaMusuh = getRemainingDungeonEnemiesFromGui()
-	local sisaInfo = sisaMusuh and (" | Sisa Musuh: " .. tostring(sisaMusuh)) or ""
-	local sig = tostring(stageName) .. "|" .. tostring(src) .. "|" .. tostring(sisaMusuh) .. "|" .. tostring(state.bathariDurgaDefeated)
-
-	if force or sig ~= logState.stage.lastSignature then
-		logState.stage.lastSignature = sig
-		pcall(function()
-			print(string.format("[BUTO][STAGE] Posisi saat ini: %s%s (%s) | DurgaKalah:%s", tostring(stageName), sisaInfo, tostring(src), tostring(state.bathariDurgaDefeated)))
-		end)
-	end
-end
-
-function logState.isStage1OrTingkat1()
-	local now = os.clock()
-	if state.cachedGuiS1 and (now - state.cachedGuiS1.t) < 1.0 then
-		return state.cachedGuiS1.ok, state.cachedGuiS1.reason
-	end
-
-	local char = player and player.Character or nil
-	for _, obj in ipairs({ Workspace, player, char }) do
+	for _, obj in ipairs({ Workspace, player, player.Character }) do
 		if obj and typeof(obj) == "Instance" then
 			for k, v in pairs(obj:GetAttributes()) do
-				local kLow, vStr = tostring(k):lower(), tostring(v):lower()
-				if not string.find(kLow, "level", 1, true) and (
-					string.find(kLow, "stage", 1, true) or string.find(kLow, "tingkat", 1, true)
-					or string.find(kLow, "tahap", 1, true) or string.find(kLow, "wave", 1, true)
-				) then
-					if vStr == "1" or string.match(vStr, "^stage%s*1$") or string.match(vStr, "^tingkat%s*1$") or string.match(vStr, "^tahap%s*1$") or string.match(vStr, "^wave%s*1$") then
-						state.cachedGuiS1 = { t = now, ok = true, reason = "Attr:" .. tostring(k) .. "=" .. tostring(v) }
-						return true, state.cachedGuiS1.reason
-					end
+				local aLow, valStr = tostring(k):lower(), tostring(v)
+				if valStr ~= "" and not string.find(aLow, "level", 1, true) and (string.find(aLow, "stage", 1, true) or string.find(aLow, "tingkat", 1, true) or string.find(aLow, "tahap", 1, true) or string.find(aLow, "wave", 1, true) or string.find(aLow, "zone", 1, true) or string.find(aLow, "area", 1, true) or string.find(aLow, "location", 1, true)) then
+					local lbl = extractStageText(valStr) or ((string.find(aLow, "tingkat", 1, true) and "Tingkat " or string.find(aLow, "tahap", 1, true) and "Tahap " or string.find(aLow, "wave", 1, true) and "Wave " or "Stage ") .. valStr)
+					state.cachedGuiStage = { stage = lbl, src = "Attr:" .. obj.Name .. "." .. tostring(k) }
+					return state.cachedGuiStage.stage, state.cachedGuiStage.src
 				end
 			end
 		end
 	end
-
 	if playerGui then
-		for _, uiObj in ipairs(playerGui:GetDescendants()) do
-			if (uiObj:IsA("TextLabel") or uiObj:IsA("TextButton")) and uiObj.Visible then
-				local tLow = tostring(uiObj.Text or ""):lower()
-				if not string.find(tLow, "level", 1, true) and (
-					string.find(tLow, "stage 1", 1, true) or string.find(tLow, "stage: 1", 1, true)
-					or string.find(tLow, "tingkat 1", 1, true) or string.find(tLow, "tingkat: 1", 1, true)
-					or string.find(tLow, "tahap 1", 1, true) or string.find(tLow, "wave 1", 1, true)
-				) then
-					state.cachedGuiS1 = { t = now, ok = true, reason = "GUI:" .. uiObj.Name }
-					return true, state.cachedGuiS1.reason
-				end
+		for _, desc in ipairs(playerGui:GetDescendants()) do
+			if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible then
+				local parsed = extractStageText(desc.Text)
+				if parsed then state.cachedGuiStage = { stage = parsed, src = "GUI:" .. desc.Name }; return parsed, state.cachedGuiStage.src end
 			end
 		end
 	end
-
-	if state.mode == "dungeon hijau" or state.mode == "tengah" then
-		state.cachedGuiS1 = { t = now, ok = true, reason = "Mode:" .. tostring(state.mode) }
-		return true, state.cachedGuiS1.reason
-	end
-	state.cachedGuiS1 = { t = now, ok = false, reason = "Bukan Stage 1 / Tingkat 1" }
-	return false, state.cachedGuiS1.reason
+	local lbl, src = (state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached) and ("Tingkat Puncak (Gapura Bathari Durga)", "Zona:Durga")
+		or (FIXED_BRIDGES.lawangKoriReached and ("Tingkat Lawang Kori", "Zona:LawangKori"))
+		or (state.checkingBridgeId == 1 and ("Tingkat Jembatan 1", "Jembatan:1"))
+		or (state.checkingBridgeId == 2 and ("Tingkat Jembatan 2", "Jembatan:2"))
+		or (state.mode == "dungeon hijau" and (string.format("Stage Dungeon Hijau (Titik %d/%d)", routeState.index, #DUNGEON_WAYPOINTS), "Mode:DungeonHijau"))
+		or ("Stage Area Tengah", "Mode:Tengah")
+	state.cachedGuiStage = { stage = lbl, src = src }
+	return lbl, src
 end
 
-function logState.scanEnemiesInStage1(force)
+local function logStage(force)
 	if state.closed then return end
 	local now = os.clock()
-	if not force and (now - logState.scanStage1.lastPrint) < logState.scanStage1.cooldown then return end
-
-	local isS1, reason = logState.isStage1OrTingkat1()
-	if not isS1 then return end
-
-	local myChar = player and player.Character or nil
-	local hrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-	local found = {}
-
-	for _, item in ipairs(app.collectAllAliveEnemyLocations()) do
-		local distText = hrp and string.format(" | Jarak: %.0f stud", (hrp.Position - item.pos).Magnitude) or ""
-		local parentName = (item.model.Parent and item.model.Parent.Name) or "Workspace"
-		table.insert(found, {
-			name = item.name,
-			hp = math.floor(item.hum.Health),
-			loc = string.format("Pos(%.0f, %.0f, %.0f) | Parent:%s%s", item.pos.X, item.pos.Y, item.pos.Z, parentName, distText),
-		})
+	if not force and (now - state.logStagePoll) < 1.0 then return end
+	state.logStagePoll = now
+	local stageName, src = detectStage()
+	local sisaMusuh = getRemainingDungeonEnemiesFromGui()
+	local sig = tostring(stageName) .. "|" .. tostring(src) .. "|" .. tostring(sisaMusuh) .. "|" .. tostring(state.bathariDurgaDefeated)
+	if force or sig ~= state.logStageSig then
+		state.logStageSig = sig
+		pcall(function() print(string.format("[BUTO][STAGE] Posisi saat ini: %s%s (%s) | DurgaKalah:%s", tostring(stageName), sisaMusuh and (" | Sisa Musuh: " .. tostring(sisaMusuh)) or "", tostring(src), tostring(state.bathariDurgaDefeated))) end)
 	end
+end
 
-	logState.scanStage1.lastPrint = now
-	local sig = reason .. "|Count:" .. tostring(#found) .. (#found > 0 and ("|" .. found[1].name .. "|" .. found[1].loc) or "")
-	if force or sig ~= logState.scanStage1.lastSignature then
-		logState.scanStage1.lastSignature = sig
+local function logScanStage1(force)
+	if state.closed then return end
+	local now = os.clock()
+	if not force and (now - state.logS1Print) < 2.0 then return end
+	local _, hrp = getMyChar()
+	local found = {}
+	for _, item in ipairs(app.collectAllAliveEnemyLocations()) do
+		table.insert(found, { name = item.name, hp = math.floor(item.hum.Health), loc = string.format("Pos(%.0f, %.0f, %.0f) | Parent:%s%s", item.pos.X, item.pos.Y, item.pos.Z, (item.model.Parent and item.model.Parent.Name) or "Workspace", hrp and string.format(" | Jarak: %.0f stud", (hrp.Position - item.pos).Magnitude) or "") })
+	end
+	state.logS1Print = now
+	local sig = tostring(state.mode) .. "|Count:" .. tostring(#found) .. (#found > 0 and ("|" .. found[1].name .. "|" .. found[1].loc) or "")
+	if force or sig ~= state.logS1Sig then
+		state.logS1Sig = sig
 		pcall(function()
-			print(string.format("[BUTO][SCAN STAGE 1] Ditemukan %d musuh hidup (%s)", #found, tostring(reason)))
-			for idx, entry in ipairs(found) do
-				print(string.format("  #%d %s [HP:%d] -> %s", idx, entry.name, entry.hp, entry.loc))
-			end
+			print(string.format("[BUTO][SCAN STAGE 1] Ditemukan %d musuh hidup (Mode:%s)", #found, tostring(state.mode)))
+			for idx, entry in ipairs(found) do print(string.format("  #%d %s [HP:%d] -> %s", idx, entry.name, entry.hp, entry.loc)) end
 		end)
 	end
 end
 
---------------------------------------------------------------------------------
--- 15. INITIALIZATION & BOOTSTRAP
---------------------------------------------------------------------------------
+-- Init
 task.spawn(scanWorkspaceForEnemies)
 
 xpcall(function()
 	syncMenuTabsUI(); loadConfigsFromStorage(); state.mode = "tengah"; syncMenuTabsUI()
 	app.refreshConfigListUI(); collapseAllSubMenus(); hookRewardListeners(); app.refreshHistoryMenuUI()
 	logPvpStatusIfChanged(true); app.renderStatusPanel(); app.syncMainMenuHeight(); centerMainMenu()
-	logState.logPlayerCoordinate(true)
-	logState.logStageOrTingkat(true)
-	logState.scanEnemiesInStage1(true)
+	logPlayerCoordinate(true); logStage(true); logScanStage1(true)
 
 	pcall(function()
-		Workspace.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage = nil; state.cachedGuiS1 = nil; logState.logStageOrTingkat(false) end end)
-		player.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage = nil; state.cachedGuiS1 = nil; logState.logStageOrTingkat(false) end end)
+		Workspace.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage, state.cachedGuiS1 = nil, nil; logStage(false) end end)
+		player.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage, state.cachedGuiS1 = nil, nil; logStage(false) end end)
 	end)
 
 	task.spawn(function()
 		while not state.closed do
-			logState.logPlayerCoordinate(false)
-			logState.logStageOrTingkat(false)
-			logState.scanEnemiesInStage1(false)
+			logPlayerCoordinate(false); logStage(false); logScanStage1(false)
 			task.wait(1.0)
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (No Cutscene + Jeda 15d Saat Musuh Tersisa 0 + Save/Resume Titik OFF-ON)")
+	print("[BUTO] Main Menu aktif (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Save/Resume Titik)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
