@@ -29,7 +29,7 @@ local cfg = {
 	dynamicHeight = false, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
 	slot1Weapon = "", kerisPos = Vector2.new(540, 260), ultPos = Vector2.new(677, 506),
 	autoUlt = true, ultCooldown = 1.5, ultKey = Enum.KeyCode.R,
-	enemyDetectRadius = 2500, bridgeRadius = 24, bridgeHumRadius = 260, bridgeDelay = 12,
+	enemyDetectRadius = 2500, bridgeRadius = 24, bridgeHumRadius = 260, bridgeDelay = 15,
 	expandHitbox = true, hitboxSize = Vector3.new(14, 18, 14),
 	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCooldown = 1.1, dodgeRadius = 22,
 	antiFling = true, maxLinearVel = 65, maxAngularVel = 12,
@@ -39,7 +39,7 @@ local cfg = {
 
 local FIXED_BRIDGES = {
 	{ id = 1, name = "Jembatan 1", pos = Vector3.new(584, 351, -1143) },
-	{ id = 2, name = "Jembatan 2", pos = Vector3.new(-1380, 820, 393) },
+	{ id = 2, name = "Jembatan 2", pos = Vector3.new(-1282, 817, 429) },
 	lawangKoriPos = Vector3.new(-1030, 580, -866),
 	lawangKoriReached = false, pasetranDurgaReached = false, lastDurgaCheck = 0,
 }
