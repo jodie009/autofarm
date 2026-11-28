@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Sweep Jembatan Full + Lanjut Titik Berikutnya)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Save/Resume Titik + Cek/Stop Jembatan)...") end)
 
 local Players, Workspace, Lighting, RunService, HttpService, ReplicatedStorage =
 	game:GetService("Players"), game:GetService("Workspace"), game:GetService("Lighting"),
@@ -25,7 +25,6 @@ local WAYPOINT_ARRIVE_DIST = 22
 local WAYPOINT_CLEAR_DELAY = 3.5
 local ZERO_ENEMY_TELEPORT_DELAY = 15.0
 local SPAWN_RESUME_COOLDOWN = 1.5
-local BRIDGE_SWEEP_RADIUS = 450
 
 local DUNGEON_WAYPOINTS = {
 	Vector3.new(434.0, 220.2, -88.1), Vector3.new(806.4, 239.3, 78.6), Vector3.new(1209.5, 256.6, -98.9),
@@ -48,7 +47,7 @@ local cfg = {
 	dynamicHeight = false, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
 	slot1Weapon = "", kerisPos = Vector2.new(540, 260), ultPos = Vector2.new(677, 506),
 	autoUlt = true, ultCooldown = 1.5, ultKey = Enum.KeyCode.R,
-	enemyDetectRadius = 3500, bridgeRadius = 24, bridgeHumRadius = BRIDGE_SWEEP_RADIUS, bridgeDelay = 15,
+	enemyDetectRadius = 3500, bridgeRadius = 24, bridgeHumRadius = 260, bridgeDelay = 15,
 	expandHitbox = true, hitboxSize = Vector3.new(14, 18, 14),
 	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCooldown = 1.1,
 	antiFling = true, maxLinearVel = 65, maxAngularVel = 12,
@@ -73,7 +72,6 @@ local KEYWORDS = {
 local routeState = {
 	index = 1, savedIndex = 1, lastVisitedIndex = 1,
 	clearedAt = nil, zeroEnemyHoldStart = nil, lastSpawnResumeClock = 0,
-	bridgeSweepActive = false, activeBridgeIdx = 1,
 }
 
 local state = {
@@ -149,8 +147,9 @@ local function formatDurationHMS(totalSec)
 end
 
 local function getRemainingDungeonEnemiesFromGui()
-	if not playerGui then return nil end
-	for _, desc in ipairs(playerGui:GetDescendants()) do
+	local guiRoot = playerGui and playerGui:FindFirstChild("InfoDungeon")
+	if not guiRoot then return nil end
+	for _, desc in ipairs(guiRoot:GetDescendants()) do
 		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
 			local countStr = string.match(tostring(desc.Text or ""):lower(), "(%d+)%s*musuh%s*tersisa")
 			if countStr then return tonumber(countStr) end
@@ -194,22 +193,13 @@ local function pressKeyCode(keyCode)
 	if not keyCode then return false end
 	if VIM then
 		pcall(function() VIM:SendKeyEvent(true, keyCode, false, game) end)
-		task.delay(0.05, function()
-			if VIM then
-				pcall(function() VIM:SendKeyEvent(false, keyCode, false, game) end)
-			end
-		end)
+		task.delay(0.05, function() pcall(function() if VIM then VIM:SendKeyEvent(false, keyCode, false, game) end) end)
 		return true
 	end
 	if VirtualUser then
 		pcall(function()
-			VirtualUser:CaptureController()
-			VirtualUser:SetKeyDown("r")
-		end)
-		task.delay(0.05, function()
-			if VirtualUser then
-				pcall(function() VirtualUser:SetKeyUp("r") end)
-			end
+			VirtualUser:CaptureController(); VirtualUser:SetKeyDown("r")
+			task.delay(0.05, function() pcall(function() VirtualUser:SetKeyUp("r") end) end)
 		end)
 		return true
 	end
@@ -505,21 +495,11 @@ app.refreshHistoryMenuUI = function()
 	ui.historyScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(0, count * 29))
 end
 
--- Zone, Bridge & Waypoint State
-local function advanceDungeonWaypoint(stepCount)
-	local totalWp = #DUNGEON_WAYPOINTS
-	local cur = math.clamp(routeState.index or routeState.savedIndex or routeState.lastVisitedIndex or 1, 1, totalWp)
-	local nextIdx = cur + (stepCount or 1)
-	if nextIdx > totalWp then
-		nextIdx = 1
-	end
-	routeState.index = nextIdx
-	routeState.savedIndex = nextIdx
-	routeState.lastVisitedIndex = nextIdx
-	routeState.clearedAt = nil
-	routeState.zeroEnemyHoldStart = nil
-	routeState.bridgeSweepActive = false
-	return nextIdx
+-- Zone, Bridge & Waypoint State (Diambil & diselaraskan dari fix1.txt)
+local function resetDungeonRoute(startIndex, resetProgress)
+	local idx = math.clamp(startIndex or 1, 1, #DUNGEON_WAYPOINTS)
+	routeState.index, routeState.clearedAt, routeState.zeroEnemyHoldStart = idx, nil, nil
+	if resetProgress then routeState.lastVisitedIndex, routeState.savedIndex = idx, idx end
 end
 
 local function saveCurrentWaypointProgress()
@@ -541,7 +521,6 @@ local function disableBridgeChecksAfterDurgaDefeated()
 	FIXED_BRIDGES.pasetranDurgaReached, state.bridge1Stopped, state.bridge2Stopped = true, true, true
 	state.checkingBridgeId, state.triggeringBridge, state.emptyWaitStart, state.preparedSafePos = nil, false, nil, nil
 	state.bridge1StuckAnchorPos, state.bridge1StuckSince = nil, nil
-	routeState.bridgeSweepActive = false
 end
 
 local function resetBridgeRulesOnReturnToSpawn()
@@ -550,7 +529,6 @@ local function resetBridgeRulesOnReturnToSpawn()
 	state.lastLocName, state.bridge1Stopped, state.bridge2Stopped = nil, false, false
 	state.checkingBridgeId, state.triggeringBridge, state.emptyWaitStart = nil, false, nil
 	state.preparedSafePos, state.lastGoodPos, state.bridge1StuckAnchorPos, state.bridge1StuckSince = nil, nil, nil, nil
-	routeState.bridgeSweepActive = false
 	resetChestRewardLock()
 end
 
@@ -558,6 +536,14 @@ local function lockLawangKoriReached()
 	if state.bathariDurgaDefeated then return end
 	FIXED_BRIDGES.lawangKoriReached, state.bridge1Stopped = true, true
 	if state.checkingBridgeId == 1 then state.checkingBridgeId, state.triggeringBridge = nil, false end
+end
+
+local function lockDurgaReachedPermanent()
+	disableBridgeChecksAfterDurgaDefeated()
+end
+
+local function resetDurgaBridgeRules()
+	resetBridgeRulesOnReturnToSpawn()
 end
 
 local function isAtLawangKori(hrp)
@@ -602,6 +588,28 @@ local function isNearOrAtDurgaLocation(hrp)
 	return false
 end
 
+local function checkAndMarkBathariDurgaDefeated(hrp, targetModel)
+	if state.spawnResetDoneForVisit or isNearSpawnOrigin(hrp) then
+		resetBridgeRulesOnReturnToSpawn()
+		return false
+	end
+	if state.bathariDurgaDefeated then return true end
+	if targetModel and hasKeyword(targetModel.Name:lower(), KEYWORDS.durgaArea) then
+		local tHum = targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true)
+		if not tHum or tHum.Health <= 0 then
+			disableBridgeChecksAfterDurgaDefeated()
+			pcall(function() print("[BUTO][DURGA] Bathari Durga kalah -> Cek jembatan 1 & 2 OFF.") end)
+			return true
+		end
+	end
+	if isNearOrAtDurgaLocation(hrp) and state.pvpStatus == "ON" then
+		state.durgaDefeatedPvpOn = true
+		disableBridgeChecksAfterDurgaDefeated()
+		return true
+	end
+	return false
+end
+
 local function parsePvpFlagFromValue(val)
 	if type(val) == "boolean" then return val and "ON" or "OFF"
 	elseif type(val) == "number" then return (val ~= 0) and "ON" or "OFF"
@@ -640,7 +648,12 @@ local function logPvpStatusIfChanged(force)
 		local prev = state.pvpStatus
 		state.prevPvpStatus, state.pvpStatus, state.pvpSource, state.lastPvpLog = prev, status, src, now
 		local _, hrp = getMyChar()
-		if isNearSpawnOrigin(hrp) or (status == "OFF" and (prev == "ON" or state.durgaDefeatedPvpOn or state.bathariDurgaDefeated)) then
+		if isNearSpawnOrigin(hrp) then
+			resetBridgeRulesOnReturnToSpawn()
+		elseif status == "ON" and isNearOrAtDurgaLocation(hrp) and (prev == "OFF" or prev == "UNKNOWN" or state.durgaDefeatedPvpOn) then
+			state.durgaDefeatedPvpOn = true
+			disableBridgeChecksAfterDurgaDefeated()
+		elseif status == "OFF" and (prev == "ON" or state.durgaDefeatedPvpOn or state.bathariDurgaDefeated) then
 			resetBridgeRulesOnReturnToSpawn()
 		end
 		app.renderStatusPanel()
@@ -1220,11 +1233,6 @@ end
 -- Enemy Discovery & Height
 local function isKumbakarnaModel(m) return m and m.Parent and string.find(m.Name:lower(), "kumbakarna", 1, true) ~= nil end
 local function isIndrajitModel(m) return m and m.Parent and string.find(m.Name:lower(), "indrajit", 1, true) ~= nil end
-local function isPenyihirButoModel(m)
-	if not m or not m.Parent then return false end
-	local n = m.Name:lower()
-	return string.find(n, "penyihir", 1, true) ~= nil or string.find(n, "witch", 1, true) ~= nil or string.find(n, "buto", 1, true) ~= nil
-end
 local function isBathariDurgaModel(m)
 	if not m or not m.Parent then return false end
 	local n = m.Name:lower()
@@ -1240,7 +1248,7 @@ local function updateHeightForTarget(targetModel)
 		if hum and hum.Health > 0 then
 			local n = targetModel.Name:lower()
 			if string.find(n, "bogadenta", 1, true) or string.find(n, "prabu", 1, true) then overrideH = cfg.bogadentaHeight
-			elseif isPenyihirButoModel(targetModel) then overrideH = cfg.penyihirHeight
+			elseif string.find(n, "penyihir", 1, true) or string.find(n, "witch", 1, true) then overrideH = cfg.penyihirHeight
 			elseif isKumbakarnaModel(targetModel) then overrideH = cfg.kumbakarnaHeight
 			elseif isIndrajitModel(targetModel) then overrideH = cfg.indrajitHeight end
 		end
@@ -1295,7 +1303,7 @@ end
 
 local function refreshEnemyCache(force)
 	local now = os.clock()
-	if not force and (now - state.lastEnemyCache) < 0.25 and #collections.cachedEnemyEntries > 0 then return collections.cachedEnemyEntries end
+	if not force and (now - state.lastEnemyCache) < 0.35 and #collections.cachedEnemyEntries > 0 then return collections.cachedEnemyEntries end
 	state.lastEnemyCache = now
 	if state.running and (force or (now - state.lastFallbackScan) >= (cfg.fallbackScanInterval or 3.0)) then
 		state.lastFallbackScan = now; scanWorkspaceForEnemies()
@@ -1309,16 +1317,18 @@ local function refreshEnemyCache(force)
 			local root = getTargetRoot(obj)
 			if root then
 				local nLow = obj.Name:lower()
-				if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(myRoot) and not state.bathariDurgaDefeated
-					and hasKeyword(nLow, KEYWORDS.lawangKoriArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 140 then
-					lockLawangKoriReached()
+				if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(myRoot) then
+					if hasKeyword(nLow, KEYWORDS.durgaArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 150 then
+						lockDurgaReachedPermanent()
+					elseif not state.bathariDurgaDefeated and hasKeyword(nLow, KEYWORDS.lawangKoriArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 140 then
+						lockLawangKoriReached()
+					end
 				end
 				local isDurga = isBathariDurgaModel(obj)
 				if isDurga and hum.Health > 0 then state.bathariDurgaDefeated = false end
 				table.insert(list, {
 					model = obj, hum = hum, root = root,
 					isKumbakarna = isKumbakarnaModel(obj), isIndrajit = isIndrajitModel(obj),
-					isPenyihirButo = isPenyihirButoModel(obj),
 					isSrigala = string.find(nLow, "srigala kresna", 1, true) ~= nil or string.find(nLow, "serigala kresna", 1, true) ~= nil
 						or string.find(nLow, "srigala seta", 1, true) ~= nil or string.find(nLow, "serigala seta", 1, true) ~= nil,
 					isDurga = isDurga,
@@ -1332,7 +1342,7 @@ end
 
 app.collectAllAliveEnemyLocations = function()
 	local now = os.clock()
-	if (now - state.lastAliveLocCacheClock) < 0.35 and #state.cachedAliveLocs > 0 then return state.cachedAliveLocs end
+	if (now - state.lastAliveLocCacheClock) < 0.5 and #state.cachedAliveLocs > 0 then return state.cachedAliveLocs end
 	state.lastAliveLocCacheClock = now
 	local list, seen = {}, {}
 	for _, desc in ipairs(Workspace:GetDescendants()) do
@@ -1376,7 +1386,7 @@ end
 
 local function findNearestEnemyAround(centerPos, radius, forceRefresh)
 	if not centerPos then return nil, math.huge, nil end
-	local bestModel, bestDist, bestRoot = nil, (radius or BRIDGE_SWEEP_RADIUS), nil
+	local bestModel, bestDist, bestRoot = nil, (radius or cfg.bridgeHumRadius), nil
 	for _, entry in ipairs(refreshEnemyCache(forceRefresh == true)) do
 		if entry.model and entry.model.Parent and entry.root and entry.root.Parent and entry.hum and entry.hum.Health > 0 then
 			local d = (entry.root.Position - centerPos).Magnitude
@@ -1386,92 +1396,25 @@ local function findNearestEnemyAround(centerPos, radius, forceRefresh)
 	return bestModel, bestDist, bestRoot
 end
 
-local function countEnemiesAround(centerPos, radius)
-	if not centerPos then return 0 end
-	local r = radius or BRIDGE_SWEEP_RADIUS
-	local n = 0
-	for _, entry in ipairs(refreshEnemyCache(false)) do
-		if entry.model and entry.model.Parent and entry.root and entry.root.Parent and entry.hum and entry.hum.Health > 0 then
-			if (entry.root.Position - centerPos).Magnitude <= r then n += 1 end
-		end
-	end
-	return n
-end
-
--- Navigation & Farm Loop (Full Sweep Penyihir Buto di Jembatan -> Lanjut Titik Berikutnya)
-local function sweepBridgeUntilCleared(hrp, hum, tool, dodged)
-	local b1 = FIXED_BRIDGES[1]
-	local b2 = FIXED_BRIDGES[2]
-	local bIdx = math.clamp(routeState.activeBridgeIdx or 1, 1, 2)
-	local bridgeObj = (bIdx == 1) and b1 or b2
-	if not bridgeObj then return false end
-
-	state.checkingBridgeId = bridgeObj.id
-	local enemyModel, enemyDist, enemyRoot = findNearestEnemyAround(bridgeObj.pos, BRIDGE_SWEEP_RADIUS, true)
-	local enemyHum = enemyModel and (enemyModel:FindFirstChildOfClass("Humanoid") or enemyModel:FindFirstChildWhichIsA("Humanoid", true))
-
-	if enemyModel and enemyRoot and enemyHum and enemyHum.Health > 0 then
-		local sisaDiJembatan = countEnemiesAround(bridgeObj.pos, BRIDGE_SWEEP_RADIUS)
-		state.activeModel, state.activePart = enemyModel, enemyRoot
-		updateHeightForTarget(enemyModel)
-		applyEnemyHitboxExpansion(enemyModel)
-		teleportToLocation(hrp, enemyRoot.Position)
-		if tool then pcall(function() tool:Activate() end) end
-		tapPos(cfg.kerisPos)
-		setStatusText(string.format("[%s | Sisa:%d] %s (%.0fm | Atas:%d)%s",
-			bridgeObj.name, math.max(1, sisaDiJembatan), enemyModel.Name, enemyDist, cfg.height, dodged and " | DODGE" or ""))
-		return true
-	end
-
-	-- Jika jembatan ini sudah bersih, pindah ke jembatan berikutnya jika masih ada di jembatan 2
-	if bIdx == 1 and b2 then
-		local e2, d2, r2 = findNearestEnemyAround(b2.pos, BRIDGE_SWEEP_RADIUS, true)
-		local h2 = e2 and (e2:FindFirstChildOfClass("Humanoid") or e2:FindFirstChildWhichIsA("Humanoid", true))
-		if e2 and r2 and h2 and h2.Health > 0 then
-			routeState.activeBridgeIdx = 2
-			state.checkingBridgeId = 2
-			state.activeModel, state.activePart = e2, r2
-			updateHeightForTarget(e2)
-			applyEnemyHitboxExpansion(e2)
-			teleportToLocation(hrp, r2.Position)
-			if tool then pcall(function() tool:Activate() end) end
-			tapPos(cfg.kerisPos)
-			setStatusText(string.format("[Jembatan 2] %s (%.0fm | Atas:%d)%s", e2.Name, d2, cfg.height, dodged and " | DODGE" or ""))
-			return true
-		end
-	end
-
-	-- Semua penyihir buto di jembatan sudah bersih -> keluar dari sweep dan lanjut ke titik berikutnya
-	routeState.bridgeSweepActive = false
-	routeState.activeBridgeIdx = 1
-	state.checkingBridgeId = nil
-	state.activeModel, state.activePart = nil, nil
-	updateHeightForTarget(nil)
-	restoreExpandedHitboxes()
-	local nextIdx = advanceDungeonWaypoint(1)
-	local nextPos = DUNGEON_WAYPOINTS[nextIdx]
-	if nextPos then
-		teleportToLocation(hrp, nextPos)
-		setStatusText(string.format("Penyihir buto bersih -> Lanjut ke Titik %d/%d", nextIdx, #DUNGEON_WAYPOINTS))
-	end
-	return false
-end
-
+-- Logika Cek Jembatan & Stop Cek Jembatan (Diambil & diselaraskan dari fix1.txt)
 local function processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 	if state.bathariDurgaDefeated or handleBridge1Stuck15s(hrp) then return not state.bathariDurgaDefeated end
 	if state.mode ~= "dungeon hijau" or state.closed or not state.running or not hrp or not hum then return false end
 	if isInPasetranDurga(hrp) or (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") then setStatusText("Gapura_BathariDurga / PVP ON -> Cek jembatan 1 & 2 OFF."); return false end
 	if isAtLawangKori(hrp) then state.bridge1Stopped = true end
 
-	if routeState.bridgeSweepActive then
-		return sweepBridgeUntilCleared(hrp, hum, tool, dodged)
-	end
-
 	local b1HasEnemy = hasEnemyNearBridge1()
 	if not state.bridge1Stopped and b1HasEnemy then
-		routeState.bridgeSweepActive = true
-		routeState.activeBridgeIdx = 1
-		return sweepBridgeUntilCleared(hrp, hum, tool, dodged)
+		state.checkingBridgeId = 1
+		local bEnemy, bDist, bRoot = findNearestEnemyAround(FIXED_BRIDGES[1].pos, JEMBATAN_1_LOCK_RADIUS, false)
+		if bEnemy and bRoot then
+			state.activeModel, state.activePart = bEnemy, bRoot
+			updateHeightForTarget(bEnemy); applyEnemyHitboxExpansion(bEnemy); teleportToLocation(hrp, bRoot.Position)
+			if tool then pcall(function() tool:Activate() end) end
+			tapPos(cfg.kerisPos)
+			setStatusText(string.format("Lock Jembatan 1: %s (%.0fm | Atas:%d)%s", bEnemy.Name, bDist, cfg.height, dodged and " | DODGE" or ""))
+			return true
+		end
 	end
 
 	if hasAnyDetectedEnemy(false) and not (not state.bridge1Stopped and b1HasEnemy) then
@@ -1493,15 +1436,25 @@ local function processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 		hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 		hrp.CFrame = CFrame.new(targetBridge.pos + Vector3.new(0, 6, 0))
 		hum:MoveTo(targetBridge.pos + Vector3.new(2, 0, 0))
-		task.wait(0.25); state.triggeringBridge = false
-		routeState.bridgeSweepActive = true
-		routeState.activeBridgeIdx = targetBridge.id
+		task.wait(0.25); state.triggeringBridge = false; return true
+	end
+
+	local bEnemy, bDist, bRoot = findNearestEnemyAround(targetBridge.pos, cfg.bridgeHumRadius, false)
+	if bEnemy and bRoot then
+		state.activeModel, state.activePart = bEnemy, bRoot
+		updateHeightForTarget(bEnemy); applyEnemyHitboxExpansion(bEnemy); teleportToLocation(hrp, bRoot.Position)
+		if tool then pcall(function() tool:Activate() end) end
+		tapPos(cfg.kerisPos)
+		setStatusText(string.format("%s: %s (%.0fm | Atas:%d)%s", targetBridge.name, bEnemy.Name, bDist, cfg.height, dodged and " | DODGE" or ""))
 		return true
 	end
 
-	routeState.bridgeSweepActive = true
-	routeState.activeBridgeIdx = targetBridge.id
-	return sweepBridgeUntilCleared(hrp, hum, tool, dodged)
+	if targetBridge.id == 1 and hasEnemyNearBridge1() then setStatusText("Masih ada musuh di area Jembatan 1 -> Fokus Jembatan 1"); return true end
+	state.activeModel, state.activePart, state.checkingBridgeId = nil, nil, nil
+	updateHeightForTarget(nil); restoreExpandedHitboxes()
+	if targetBridge.id == 1 then state.bridge1Stopped = true else state.bridge2Stopped = true end
+	setStatusText(string.format("%s habis -> Stop cek.", targetBridge.name))
+	return false
 end
 
 local function handleEmptyTargetWithDelay(hrp, hum, tool, dodged)
@@ -1531,8 +1484,6 @@ local function handleEmptyTargetWithDelay(hrp, hum, tool, dodged)
 	if sisaMusuh == 4 then
 		if state.bridge1Stopped and state.bridge2Stopped then state.bridge1Stopped, state.bridge2Stopped = false, false end
 		state.emptyWaitStart = nil; setStatusText("Sisa 4 musuh -> Cek Jembatan 1 & 2")
-		routeState.bridgeSweepActive = true
-		routeState.activeBridgeIdx = 1
 		return processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 	end
 	if hasAnyDetectedEnemy(false) then state.emptyWaitStart = nil; return false end
@@ -1550,28 +1501,9 @@ local function handleEmptyTargetWithDelay(hrp, hum, tool, dodged)
 	return processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 end
 
-local function stepDungeonWaypointRoute(hrp, hum, tool, dodged)
+local function stepDungeonWaypointRoute(hrp, tool, dodged)
 	local totalWp = #DUNGEON_WAYPOINTS
-	if routeState.index < 1 or routeState.index > totalWp then
-		routeState.index = math.clamp(routeState.savedIndex or routeState.lastVisitedIndex or 1, 1, totalWp)
-	end
-
-	-- Jika sedang menyapu penyihir buto di jembatan, teruskan sampai bersih
-	if routeState.bridgeSweepActive and not state.bathariDurgaDefeated and not isInPasetranDurga(hrp) then
-		if sweepBridgeUntilCleared(hrp, hum, tool, dodged) then
-			return
-		end
-	end
-
-	local sisaMusuh = getRemainingDungeonEnemiesFromGui()
-	if sisaMusuh == 4 and not state.bathariDurgaDefeated and not isInPasetranDurga(hrp) then
-		routeState.bridgeSweepActive = true
-		routeState.activeBridgeIdx = 1
-		if processBridgeCheckWhenEmpty(hrp, hum, tool, dodged) then
-			return
-		end
-	end
-
+	if routeState.index < 1 or routeState.index > totalWp then resetDungeonRoute(routeState.savedIndex or 1, false) end
 	local wpPos = DUNGEON_WAYPOINTS[routeState.index]
 	if not wpPos then return end
 
@@ -1609,9 +1541,15 @@ local function stepDungeonWaypointRoute(hrp, hum, tool, dodged)
 	end
 
 	routeState.clearedAt = nil
-	local nextIdx = advanceDungeonWaypoint(1)
-	teleportToLocation(hrp, DUNGEON_WAYPOINTS[nextIdx])
-	setStatusText(string.format("Lanjut ke Titik %d/%d", nextIdx, totalWp))
+	if routeState.index < totalWp then
+		routeState.index += 1
+		routeState.lastVisitedIndex, routeState.savedIndex = routeState.index, routeState.index
+		teleportToLocation(hrp, DUNGEON_WAYPOINTS[routeState.index])
+		setStatusText(string.format("Lanjut ke Titik %d/%d", routeState.index, totalWp))
+	else
+		resetDungeonRoute(1, true); teleportToLocation(hrp, DUNGEON_WAYPOINTS[1])
+		setStatusText("Rute 34/34 selesai -> Ulang dari Titik 1/34")
+	end
 end
 
 local function resetFarmRuntimeStates()
@@ -1621,8 +1559,11 @@ local function resetFarmRuntimeStates()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	if isNearSpawnOrigin(hrp) then
 		resetBridgeRulesOnReturnToSpawn()
+		state.spawnResetDoneForVisit = true
+	elseif state.bathariDurgaDefeated then
+		disableBridgeChecksAfterDurgaDefeated()
 	elseif not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON" then
-		resetBridgeRulesOnReturnToSpawn()
+		resetDurgaBridgeRules()
 	else
 		local d = FIXED_BRIDGES.pasetranDurgaReached
 		state.bridge1Stopped, state.bridge2Stopped, state.checkingBridgeId = d or FIXED_BRIDGES.lawangKoriReached, d, nil
@@ -1675,7 +1616,7 @@ function scanBatchState.step(char, hrp, hum)
 	local dodged = triggerAutoDodge(hrp, hum)
 	local tool = lockSlotOneWeapon(char, hum)
 
-	if state.mode == "dungeon hijau" then stepDungeonWaypointRoute(hrp, hum, tool, dodged); return end
+	if state.mode == "dungeon hijau" then stepDungeonWaypointRoute(hrp, tool, dodged); return end
 	if handleBridge1Stuck15s(hrp) then return end
 
 	local myPos = hrp.Position
@@ -1741,12 +1682,15 @@ local function switchMenuMode(newMode)
 	if state.closed or state.mode == newMode then return end
 	state.mode, state.emptyWaitStart, state.triggeringBridge, state.witchGateHoldUntil = newMode, nil, false, 0
 	state.bridge1StuckAnchorPos, state.bridge1StuckSince, routeState.clearedAt, routeState.zeroEnemyHoldStart = nil, nil, nil, nil
-	routeState.bridgeSweepActive = false
 	scanBatchState.reset(); syncMenuTabsUI()
 	local _, hrp = getMyChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
-	if isNearSpawnOrigin(hrp) or (not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON") then
+	if isNearSpawnOrigin(hrp) then
 		resetBridgeRulesOnReturnToSpawn()
+	elseif state.bathariDurgaDefeated then
+		disableBridgeChecksAfterDurgaDefeated()
+	elseif not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON" then
+		resetDurgaBridgeRules()
 	else
 		local d = FIXED_BRIDGES.pasetranDurgaReached
 		state.bridge1Stopped, state.bridge2Stopped, state.checkingBridgeId = d or FIXED_BRIDGES.lawangKoriReached, d, nil
@@ -1848,7 +1792,6 @@ bindClick(ui.toggleBtn, function()
 	if state.running then
 		local resumeIdx = math.clamp(routeState.savedIndex or routeState.lastVisitedIndex or routeState.index or 1, 1, #DUNGEON_WAYPOINTS)
 		routeState.index, routeState.savedIndex, routeState.lastVisitedIndex, routeState.clearedAt, routeState.zeroEnemyHoldStart = resumeIdx, resumeIdx, resumeIdx, nil, nil
-		routeState.bridgeSweepActive = false
 		state.elapsed, state.lastTick = 0, os.clock()
 		scanBatchState.reset(); resetFarmRuntimeStates(); setCharacterCollisionForFarm(player.Character, true); scanWorkspaceForEnemies()
 		ui.toggleBtn.Text, ui.toggleBtn.BackgroundColor3 = "FARM: ON", Color3.fromRGB(45, 160, 75)
@@ -1919,8 +1862,13 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 		local locName = getCurrentLocationName(hrp)
 		if locName and locName ~= state.lastLocName then
 			state.lastLocName = locName
-			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) and not state.bathariDurgaDefeated and hasKeyword(tostring(locName):lower(), KEYWORDS.lawangKoriArea) then
-				lockLawangKoriReached()
+			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) then
+				if hasKeyword(tostring(locName):lower(), KEYWORDS.durgaArea) then
+					lockDurgaReachedPermanent()
+					if state.pvpStatus == "ON" then state.durgaDefeatedPvpOn = true end
+				elseif not state.bathariDurgaDefeated and hasKeyword(tostring(locName):lower(), KEYWORDS.lawangKoriArea) then
+					lockLawangKoriReached()
+				end
 			end
 		end
 	end
@@ -1934,9 +1882,8 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 			updateHeightForTarget(state.activeModel)
 			teleportToLocation(hrp, state.activePart.Position)
 		else
-			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) and state.activeModel and hasKeyword(state.activeModel.Name:lower(), KEYWORDS.durgaArea) then
-				disableBridgeChecksAfterDurgaDefeated()
-			elseif not state.bathariDurgaDefeated and state.mode ~= "dungeon hijau" and state.checkingBridgeId ~= nil and state.activePart and state.activePart.Parent then
+			checkAndMarkBathariDurgaDefeated(hrp, state.activeModel)
+			if not state.bathariDurgaDefeated and state.mode ~= "dungeon hijau" and state.checkingBridgeId ~= nil and state.activePart and state.activePart.Parent then
 				state.witchGateHoldUntil = os.clock() + 3.0
 				hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 				hrp.CFrame = CFrame.new(state.activePart.Position + Vector3.new(0, tonumber(cfg.height) or 9, 0))
@@ -2017,6 +1964,7 @@ local function detectStage()
 	else
 		lbl, src = "Stage Area Tengah", "Mode:Tengah"
 	end
+
 	state.cachedGuiStage = { stage = lbl, src = src }
 	return lbl, src
 end
@@ -2076,7 +2024,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Sweep Jembatan Full + Lanjut Titik Berikutnya)")
+	print("[BUTO] Main Menu aktif (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Save/Resume Titik + Cek/Stop Jembatan)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
