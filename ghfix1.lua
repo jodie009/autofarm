@@ -185,8 +185,20 @@ local function tapPos(pos, allowBottomHud)
 		end)
 	end
 	if VirtualUser then
-		pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton1(targetPos) end)
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton1(targetPos)
+		end)
 	end
+end
+
+local function sendKeySafe(keyCode, isDown)
+	if not VIM or not keyCode then
+		return
+	end
+	pcall(function()
+		VIM:SendKeyEvent(isDown, keyCode, false, game)
+	end)
 end
 
 local function pressKeyCode(keyCode)
@@ -194,15 +206,10 @@ local function pressKeyCode(keyCode)
 		return false
 	end
 	if VIM then
-		pcall(function()
-			VIM:SendKeyEvent(true, keyCode, false, game)
-		end)
-		task.delay(0.05, function()
-			pcall(function()
-				if VIM then
-					VIM:SendKeyEvent(false, keyCode, false, game)
-				end
-			end)
+		sendKeySafe(keyCode, true)
+		task.spawn(function()
+			task.wait(0.05)
+			sendKeySafe(keyCode, false)
 		end)
 		return true
 	end
@@ -210,10 +217,11 @@ local function pressKeyCode(keyCode)
 		pcall(function()
 			VirtualUser:CaptureController()
 			VirtualUser:SetKeyDown("r")
-			task.delay(0.05, function()
-				pcall(function()
-					VirtualUser:SetKeyUp("r")
-				end)
+		end)
+		task.spawn(function()
+			task.wait(0.05)
+			pcall(function()
+				VirtualUser:SetKeyUp("r")
 			end)
 		end)
 		return true
@@ -510,7 +518,7 @@ app.refreshHistoryMenuUI = function()
 	ui.historyScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(0, count * 29))
 end
 
--- Zone, Bridge & Waypoint State (Diambil & diselaraskan dari fix1.txt)
+-- Zone, Bridge & Waypoint State
 local function resetDungeonRoute(startIndex, resetProgress)
 	local idx = math.clamp(startIndex or 1, 1, #DUNGEON_WAYPOINTS)
 	routeState.index, routeState.clearedAt, routeState.zeroEnemyHoldStart = idx, nil, nil
@@ -1185,7 +1193,11 @@ local function lockSlotOneWeapon(char, hum)
 			hum:EquipTool(targetTool)
 			if VIM and (os.clock() - state.lastSlotKey) > 0.45 then
 				state.lastSlotKey = os.clock()
-				pcall(function() VIM:SendKeyEvent(true, Enum.KeyCode.One, false, game); task.wait(0.03); VIM:SendKeyEvent(false, Enum.KeyCode.One, false, game) end)
+				sendKeySafe(Enum.KeyCode.One, true)
+				task.spawn(function()
+					task.wait(0.03)
+					sendKeySafe(Enum.KeyCode.One, false)
+				end)
 			end
 		end
 		return char:FindFirstChildOfClass("Tool") or targetTool
@@ -1202,8 +1214,8 @@ local function triggerAutoDodge(hrp, hum)
 	state.lastHealth = curHp
 	if not hit then return false end
 	state.lastDodge = os.clock()
-	if VIM and cfg.dodgeKey then
-		pcall(function() VIM:SendKeyEvent(true, cfg.dodgeKey, false, game); task.wait(0.03); VIM:SendKeyEvent(false, cfg.dodgeKey, false, game) end)
+	if cfg.dodgeKey then
+		pressKeyCode(cfg.dodgeKey)
 	end
 	return true
 end
@@ -1411,7 +1423,7 @@ local function findNearestEnemyAround(centerPos, radius, forceRefresh)
 	return bestModel, bestDist, bestRoot
 end
 
--- Logika Cek Jembatan & Stop Cek Jembatan (Diambil & diselaraskan dari fix1.txt)
+-- Logika Cek Jembatan & Stop Cek Jembatan
 local function processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 	if state.bathariDurgaDefeated or handleBridge1Stuck15s(hrp) then return not state.bathariDurgaDefeated end
 	if state.mode ~= "dungeon hijau" or state.closed or not state.running or not hrp or not hum then return false end
@@ -1523,13 +1535,29 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 	if not wpPos then return end
 
 	routeState.lastVisitedIndex, routeState.savedIndex = routeState.index, routeState.index
-	local enemyModel, enemyDist, enemyRoot = findNearestEnemyAround(wpPos, WAYPOINT_SCAN_RADIUS, true)
-	local enemyHum = enemyModel and (enemyModel:FindFirstChildOfClass("Humanoid") or enemyModel:FindFirstChildWhichIsA("Humanoid", true))
+
+	local enemyModel, enemyRoot, enemyHum = nil, nil, nil
+	if state.activeModel and state.activeModel.Parent and not isExcludedTarget(state.activeModel) then
+		local curHum = state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)
+		local curRoot = getTargetRoot(state.activeModel)
+		if curHum and curHum.Health > 0 and curRoot and curRoot.Parent and (hrp.Position - curRoot.Position).Magnitude <= 650 then
+			enemyModel, enemyRoot, enemyHum = state.activeModel, curRoot, curHum
+		end
+	end
+
+	if not enemyModel then
+		local foundModel, _, foundRoot = findNearestEnemyAround(wpPos, WAYPOINT_SCAN_RADIUS, true)
+		local foundHum = foundModel and (foundModel:FindFirstChildOfClass("Humanoid") or foundModel:FindFirstChildWhichIsA("Humanoid", true))
+		if foundModel and foundRoot and foundHum and foundHum.Health > 0 then
+			enemyModel, enemyRoot, enemyHum = foundModel, foundRoot, foundHum
+		end
+	end
 
 	if enemyModel and enemyRoot and enemyHum and enemyHum.Health > 0 then
 		routeState.clearedAt, routeState.zeroEnemyHoldStart, state.emptyWaitStart, state.checkingBridgeId = nil, nil, nil, nil
 		state.activeModel, state.activePart = enemyModel, enemyRoot
 		updateHeightForTarget(enemyModel); applyEnemyHitboxExpansion(enemyModel); teleportToLocation(hrp, enemyRoot.Position)
+		local enemyDist = (hrp.Position - enemyRoot.Position).Magnitude
 		setStatusText(string.format("[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s", routeState.index, totalWp, enemyModel.Name, enemyDist, tool and tool.Name or "None", cfg.height, dodged and " | DODGE" or ""))
 		if tool then pcall(function() tool:Activate() end) end
 		tapPos(cfg.kerisPos)
