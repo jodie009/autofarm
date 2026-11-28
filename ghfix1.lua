@@ -1,162 +1,1768 @@
-local function isBridgeEnemyModel(model)
-	if not model or not model.Parent then
-		return false
-	end
-	local n = model.Name:lower()
-	return string.find(n, "penyihir", 1, true) ~= nil or string.find(n, "witch", 1, true) ~= nil
-end
+--!nocheck
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan Terintegrasi + Rapi Local + Save/Resume Titik)...") end)
 
-local function triggerBridgeSpawnAndWait(hrp, hum, targetBridge)
-	if not hrp or not hrp.Parent or not hum or not targetBridge then
+local Players, Workspace, Lighting, RunService, HttpService, ReplicatedStorage =
+	game:GetService("Players"), game:GetService("Workspace"), game:GetService("Lighting"),
+	game:GetService("RunService"), game:GetService("HttpService"), game:GetService("ReplicatedStorage")
+
+local _, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
+local _, VirtualUser = pcall(function() return game:GetService("VirtualUser") end)
+
+local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 15)
+
+local PANEL_W, MIN_H, MAX_H, TITLE_H, TAB_H, CARD_GAP, HDR_H, BTN_H, TXT_SZ = 210, 112, 520, 24, 24, 4, 16, 22, 11
+local SPAWN_ORIGIN_POS = Vector3.new(0.0, 204.5, 0.0)
+local SPAWN_TRIGGER_RADIUS = 45
+
+local WAYPOINT_SCAN_RADIUS = 220
+local WAYPOINT_ARRIVE_DIST = 22
+local WAYPOINT_CLEAR_DELAY = 3.5
+local ZERO_ENEMY_TELEPORT_DELAY = 15.0
+local SPAWN_RESUME_COOLDOWN = 1.5
+
+local DUNGEON_WAYPOINTS = {
+	Vector3.new(434.0, 220.2, -88.1),
+	Vector3.new(806.4, 239.3, 78.6),
+	Vector3.new(1209.5, 256.6, -98.9),
+	Vector3.new(1528.6, 282.6, -494.9),
+	Vector3.new(1489.0, 304.4, -902.0),
+	Vector3.new(1114.5, 351.8, -1183.1),
+	Vector3.new(721.3, 351.4, -1091.5),
+	Vector3.new(584.0, 351.0, -1143.0), -- Jembatan 1
+	Vector3.new(156.0, 380.6, -1434.8),
+	Vector3.new(-276.8, 397.6, -1311.9),
+	Vector3.new(-620.0, 449.3, -1533.3),
+	Vector3.new(-1008.4, 453.5, -1389.0),
+	Vector3.new(-1409.0, 471.9, -1600.0),
+	Vector3.new(-1717.4, 498.4, -1335.9),
+	Vector3.new(-1614.6, 524.5, -926.2),
+	Vector3.new(-1251.4, 577.3, -757.5),
+	Vector3.new(-884.6, 579.4, -892.2),
+	Vector3.new(-561.0, 616.4, -667.5),
+	Vector3.new(-360.5, 644.0, -215.8),
+	Vector3.new(-720.9, 667.4, -63.7),
+	Vector3.new(-1104.8, 692.1, -210.0),
+	Vector3.new(-1518.8, 716.1, -86.6),
+	Vector3.new(-1282.0, 817.0, 429.0), -- Jembatan 2
+	Vector3.new(-1571.4, 822.4, 360.2),
+	Vector3.new(-1970.4, 793.4, 395.9),
+	Vector3.new(-2201.3, 789.9, 47.3),
+	Vector3.new(-1904.2, 740.4, -268.7),
+	Vector3.new(-933.7, 844.9, 529.4),
+	Vector3.new(-541.3, 874.3, 437.5),
+	Vector3.new(-217.6, 920.2, 608.4),
+	Vector3.new(-350.0, 925.3, 963.8),
+	Vector3.new(-741.6, 953.6, 902.9),
+	Vector3.new(-1143.4, 977.4, 983.6),
+	Vector3.new(-1534.0, 1032.6, 891.6),
+	Vector3.new(-1806.2, 1059.8, 1188.0),
+	Vector3.new(-1454.7, 1062.5, 1385.3),
+}
+
+local cfg = {
+	defaultHeight = 9, savedHeight = 9, height = 9,
+	bogadentaHeight = 2, penyihirHeight = 8, indrajitHeight = 7, kumbakarnaHeight = 9,
+	dynamicHeight = false, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
+	slot1Weapon = "", kerisPos = Vector2.new(540, 260), ultPos = Vector2.new(677, 506),
+	autoUlt = true, ultCooldown = 1.5, ultKey = Enum.KeyCode.R,
+	enemyDetectRadius = 3500,
+	expandHitbox = true, hitboxSize = Vector3.new(14, 18, 14),
+	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCooldown = 1.1,
+	antiFling = true, maxLinearVel = 65, maxAngularVel = 12,
+	fallbackScanInterval = 3.0, configFile = "ButoAutoFarm_Configs.json",
+}
+
+local KEYWORDS = {
+	veg = { "leaf", "leaves", "daun", "grass", "rumput", "bush", "semak", "foliage", "tree", "pohon", "plant", "tanaman", "vine", "fern", "flora", "weed", "moss", "lumut" },
+	visual = { "effect", "efek", "vfx", "aura", "glow", "spark", "smoke", "asap", "debris", "puing", "rock", "batu", "flower", "bunga", "petal", "kelopak", "cloud", "awan", "dust", "debu", "ember", "magic", "sihir", "shockwave", "ring", "beam", "trail", "particle" },
+	excluded = { "animrig", "anim_rig", "animationrig", "animation_rig", "rig_anim", "riganim", "riganimasi", "rig_animasi", "dummy", "viewmodel", "view_model", "previewrig", "preview_rig", "boneka latihan", "bonekalatihan", "boneka_latihan", "boneka", "latihan", "training dummy", "training_dummy", "trainingdummy", "practice dummy", "practice_dummy", "practicedummy", "punching bag", "punching_bag" },
+	durgaArea = { "gapura_batharidurga", "batharidurga", "gapura bathari durga", "gapura_bathari_durga", "gapurabatharidurga", "bathari durga", "bathari_durga", "pasetran durga", "pasetran_durga", "pasetrandurga", "pasetran", "durga" },
+}
+
+local routeState = {
+	index = 1, savedIndex = 1, lastVisitedIndex = 1,
+	clearedAt = nil, zeroEnemyHoldStart = nil, lastSpawnResumeClock = 0,
+}
+
+local state = {
+	mode = "tengah", running = false, closed = false, elapsed = 0, lastTick = nil,
+	statusLine = "Status: Idle", activeModel = nil, activePart = nil,
+	lastSlotKey = 0, lastUlt = 0, lastDodge = 0, lastHealth = nil, lockedSlot1 = nil,
+	lastExpandedModel = nil, lastEnemyCache = 0, lastFallbackScan = 0, cachedUltRemote = nil,
+	lastHbDodge = 0, selectedConfig = "Default", lastLocName = nil, lastLocLog = 0,
+	pvpStatus = "UNKNOWN", prevPvpStatus = nil, pvpSource = "-", lastPvpLog = 0,
+	durgaDefeatedPvpOn = false, lastRewardText = "-", rewardHistory = {}, minimizedMode = false,
+	bathariDurgaDefeated = false, spawnResetDoneForVisit = false,
+	chestClaimedThisOpening = false, lastRewardStamp = 0, lastRecordedRewardNorm = "",
+	pendingRewardCandidate = nil, pendingRewardObj = nil, pendingRewardToken = 0,
+	lastAliveLocCacheClock = 0, cachedAliveLocs = {}, lastGuiStagePoll = 0,
+	cachedGuiStage = nil, collisionDisabledActive = false,
+	fpsEnabled = false, origShadows = nil, origFogEnd = nil, origFogStart = nil,
+	origDiff = nil, origSpec = nil, origTerrainDeco = nil, origWaterWave = nil, origWaterRefl = nil,
+	fpsQueue = {}, fpsQueueIdx = 1, fpsWorkerRunning = false,
+	logPosLast = nil, logPosPrint = 0, logNoChar = false,
+	logStageSig = nil, logStagePoll = 0, logS1Sig = nil, logS1Print = 0,
+}
+
+local collections = {
+	connections = {}, configListConnections = {}, charConnections = {},
+	subMenuControllers = {}, expandedPartsCache = {}, savedCharCollide = {},
+	cachedEnemyEntries = {}, trackedHumanoids = {},
+	fpsEffects = {}, fpsVeg = {}, fpsMats = {},
+	hookedRewardObjects = setmetatable({}, { __mode = "k" }),
+	configsStore = { activeName = "Default", items = {} },
+}
+
+local ui, app = {}, {}
+
+local function getMyChar()
+	local c = player.Character
+	if not c then return nil, nil, nil end
+	local hrp, hum = c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum or hum.Health <= 0 then
+		if hrp and hrp.Parent then hrp.Anchored = false end
 		return nil, nil, nil
 	end
-
-	state.triggeringBridge = true
-	state.activeModel = nil
-	state.activePart = nil
-	hrp.Anchored = false
-	updateHeightForTarget(nil)
-	restoreExpandedHitboxes()
-
-	local basePos = targetBridge.pos
-	setStatusText(string.format("Menginjak %s (trigger penyihir)...", targetBridge.name))
-
-	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.AssemblyAngularVelocity = Vector3.zero
-	hrp.CFrame = CFrame.new(basePos + Vector3.new(0, 3, 0))
-	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.AssemblyAngularVelocity = Vector3.zero
-
-	local deadline = os.clock() + 1.6
-	local stepDir = 1
-	while os.clock() < deadline and state.running and not state.closed do
-		local _, curHrp, curHum = getMyChar()
-		if not curHrp or not curHum then
-			break
-		end
-
-		-- Pijak/geser sedikit di atas jembatan agar trigger sentuh aktif
-		local offset = Vector3.new(3 * stepDir, 0, 2 * stepDir)
-		stepDir = -stepDir
-		curHum:MoveTo(basePos + offset)
-
-		local foundModel, foundDist, foundRoot = findNearestEnemyAround(basePos, cfg.bridgeHumRadius, true)
-		if foundModel and foundRoot then
-			state.triggeringBridge = false
-			return foundModel, foundDist, foundRoot
-		end
-
-		task.wait(0.25)
-	end
-
-	state.triggeringBridge = false
-	local finalModel, finalDist, finalRoot = findNearestEnemyAround(basePos, cfg.bridgeHumRadius, true)
-	return finalModel, finalDist, finalRoot
+	return c, hrp, hum
 end
 
-local function processBridgeCheckWhenEmpty(hrp, hum, tool, dodged, forceFourRemaining)
-	if state.bathariDurgaDefeated or handleBridge1Stuck15s(hrp) then
-		return not state.bathariDurgaDefeated
-	end
-	if state.mode ~= "dungeon hijau" or state.closed or not state.running or not hrp or not hum then
-		return false
-	end
-	if isInPasetranDurga(hrp) or (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") then
-		setStatusText("Gapura_BathariDurga / PVP ON -> Cek jembatan 1 & 2 OFF.")
-		return false
-	end
-	if isAtLawangKori(hrp) then
-		state.bridge1Stopped = true
-	end
+local function bindClick(btn, fn)
+	if not btn then return end
+	btn.Active = true
+	if btn:IsA("TextButton") or btn:IsA("ImageButton") then btn.AutoButtonColor = true end
+	local busy = false
+	table.insert(collections.connections, btn.Activated:Connect(function()
+		if busy then return end
+		busy = true
+		pcall(fn)
+		task.delay(0.08, function() busy = false end)
+	end))
+end
 
-	local b1HasEnemy = hasEnemyNearBridge1()
-	if not state.bridge1Stopped and b1HasEnemy then
-		state.checkingBridgeId = 1
-		local bEnemy, bDist, bRoot = findNearestEnemyAround(FIXED_BRIDGES[1].pos, JEMBATAN_1_LOCK_RADIUS, false)
-		if bEnemy and bRoot then
-			state.activeModel = bEnemy
-			state.activePart = bRoot
-			updateHeightForTarget(bEnemy)
-			applyEnemyHitboxExpansion(bEnemy)
-			teleportToLocation(hrp, bRoot.Position)
-			if tool then
-				pcall(function()
-					tool:Activate()
-				end)
-			end
-			tapPos(cfg.kerisPos)
-			setStatusText(string.format("Lock Jembatan 1: %s (%.0fm | Atas:%d)%s", bEnemy.Name, bDist, cfg.height, dodged and " | DODGE" or ""))
-			return true
+local function hasKeyword(nameLower, list)
+	if not nameLower or nameLower == "" then return false end
+	for _, kw in ipairs(list) do
+		if string.find(nameLower, kw, 1, true) then return true end
+	end
+	return false
+end
+
+local function formatDurationHMS(totalSec)
+	local sec = math.max(0, math.floor(tonumber(totalSec) or 0))
+	return string.format("%02d:%02d:%02d", math.floor(sec / 3600), math.floor((sec % 3600) / 60), sec % 60)
+end
+
+local function getRemainingDungeonEnemiesFromGui()
+	local guiRoot = playerGui and playerGui:FindFirstChild("InfoDungeon")
+	if not guiRoot then return nil end
+	for _, desc in ipairs(guiRoot:GetDescendants()) do
+		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+			local countStr = string.match(tostring(desc.Text or ""):lower(), "(%d+)%s*musuh%s*tersisa")
+			if countStr then return tonumber(countStr) end
 		end
 	end
+	return nil
+end
 
-	if (not forceFourRemaining) and hasAnyDetectedEnemy(false) and not (not state.bridge1Stopped and b1HasEnemy) then
-		state.emptyWaitStart = nil
-		state.checkingBridgeId = nil
-		return false
-	end
-
-	local targetBridge = (not state.bridge1Stopped and FIXED_BRIDGES[1])
-		or ((not b1HasEnemy and not state.bridge2Stopped) and FIXED_BRIDGES[2])
-		or nil
-
-	if not targetBridge then
-		state.activeModel = nil
-		state.activePart = nil
-		state.checkingBridgeId = nil
-		updateHeightForTarget(nil)
-		setStatusText("Cek Jembatan 1 & 2 selesai.")
-		return false
-	end
-
-	state.checkingBridgeId = targetBridge.id
-
-	local bEnemy, bDist, bRoot
-	if (hrp.Position - targetBridge.pos).Magnitude > cfg.bridgeRadius then
-		local zeroPaused, zeroMsg = checkZeroEnemyTeleportPause(targetBridge.name)
-		if zeroPaused then
-			setStatusText(zeroMsg)
-			return true
+local function checkZeroEnemyTeleportPause(statusPrefix)
+	if getRemainingDungeonEnemiesFromGui() == 0 then
+		local now = os.clock()
+		routeState.zeroEnemyHoldStart = routeState.zeroEnemyHoldStart or now
+		local elapsed = now - routeState.zeroEnemyHoldStart
+		if elapsed < ZERO_ENEMY_TELEPORT_DELAY then
+			return true, string.format("%s%sMusuh tersisa 0 -> Jeda TP %.1fd", statusPrefix or "", statusPrefix and " | " or "", math.max(0.1, ZERO_ENEMY_TELEPORT_DELAY - elapsed))
 		end
-		bEnemy, bDist, bRoot = triggerBridgeSpawnAndWait(hrp, hum, targetBridge)
-	else
-		bEnemy, bDist, bRoot = findNearestEnemyAround(targetBridge.pos, cfg.bridgeHumRadius, true)
-		if not (bEnemy and bRoot) then
-			bEnemy, bDist, bRoot = triggerBridgeSpawnAndWait(hrp, hum, targetBridge)
-		end
+		return false, nil
 	end
+	routeState.zeroEnemyHoldStart = nil
+	return false, nil
+end
 
-	if bEnemy and bRoot then
-		state.activeModel = bEnemy
-		state.activePart = bRoot
-		updateHeightForTarget(bEnemy)
-		applyEnemyHitboxExpansion(bEnemy)
-		teleportToLocation(hrp, bRoot.Position)
-		if tool then
+local function tapPos(pos, allowBottomHud)
+	if state.closed then return end
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(540, 960)
+	local maxY = allowBottomHud and math.max(120, vp.Y - 12) or math.max(120, math.min(vp.Y * 0.72, vp.Y - 120))
+	local targetPos = Vector2.new(math.clamp(pos.X, 20, math.max(80, vp.X - 20)), math.clamp(pos.Y, 40, maxY))
+	if VIM then
+		pcall(function()
+			VIM:SendMouseButtonEvent(targetPos.X, targetPos.Y, 0, true, game, 1)
+			VIM:SendMouseButtonEvent(targetPos.X, targetPos.Y, 0, false, game, 1)
+		end)
+	end
+	if VirtualUser then
+		pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton1(targetPos) end)
+	end
+end
+
+local function pressKeyCode(keyCode)
+	if not keyCode then return false end
+	if VIM then
+		pcall(function() VIM:SendKeyEvent(true, keyCode, false, game) end)
+		task.delay(0.05, function() pcall(function() if VIM then VIM:SendKeyEvent(false, keyCode, false, game) end) end)
+		return true
+	end
+	if VirtualUser then
+		pcall(function()
+			VirtualUser:CaptureController(); VirtualUser:SetKeyDown("r")
+			task.delay(0.05, function() pcall(function() VirtualUser:SetKeyUp("r") end) end)
+		end)
+		return true
+	end
+	return false
+end
+
+-- UI Construction
+local function mountGui(screenGui)
+	for _, parentTarget in ipairs({ playerGui, (typeof(gethui) == "function") and gethui() or nil, game:GetService("CoreGui") }) do
+		if parentTarget then
+			local mounted = false
 			pcall(function()
-				tool:Activate()
+				local old = parentTarget:FindFirstChild("ButoAuto")
+				if old then old:Destroy() end
+				screenGui.Parent = parentTarget
+				mounted = (screenGui.Parent == parentTarget)
+			end)
+			if mounted then return true end
+		end
+	end
+	return false
+end
+
+ui.gui = Instance.new("ScreenGui")
+ui.gui.Name, ui.gui.ResetOnSpawn, ui.gui.IgnoreGuiInset, ui.gui.DisplayOrder, ui.gui.ZIndexBehavior, ui.gui.Enabled =
+	"ButoAuto", false, true, 2147483647, Enum.ZIndexBehavior.Sibling, true
+if not mountGui(ui.gui) then warn("[BUTO] Gagal mount ScreenGui.") return end
+
+local function addCorner(inst, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius, c.Parent = UDim.new(0, radius or 5), inst
+	return c
+end
+
+local function addPadding(inst, padX, padY)
+	local p = Instance.new("UIPadding")
+	p.PaddingTop, p.PaddingBottom, p.PaddingLeft, p.PaddingRight, p.Parent =
+		UDim.new(0, padY or 3), UDim.new(0, padY or 3), UDim.new(0, padX or 4), UDim.new(0, padX or 4), inst
+	return p
+end
+
+ui.frame, ui.titleBar, ui.title = Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel")
+ui.frame.Name, ui.frame.Size, ui.frame.AnchorPoint, ui.frame.Position, ui.frame.BackgroundColor3, ui.frame.BorderSizePixel, ui.frame.Active, ui.frame.Visible, ui.frame.ZIndex, ui.frame.Parent =
+	"MainMenuFrame", UDim2.fromOffset(PANEL_W, 134), Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0), Color3.fromRGB(24, 24, 32), 0, true, true, 10, ui.gui
+ui.titleBar.Size, ui.titleBar.BackgroundColor3, ui.titleBar.BorderSizePixel, ui.titleBar.Active, ui.titleBar.ZIndex, ui.titleBar.Parent =
+	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(44, 46, 62), 0, true, 11, ui.frame
+ui.title.Size, ui.title.Position, ui.title.BackgroundTransparency, ui.title.TextColor3, ui.title.Text, ui.title.TextXAlignment, ui.title.TextTruncate, ui.title.Font, ui.title.TextSize, ui.title.ZIndex, ui.title.Parent =
+	UDim2.new(1, -40, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(255, 255, 255), "BUTO MAIN MENU", Enum.TextXAlignment.Left, Enum.TextTruncate.AtEnd, Enum.Font.SourceSansBold, TXT_SZ, 12, ui.titleBar
+addCorner(ui.frame, 6); addCorner(ui.titleBar, 6)
+
+local function makeTopBtn(text, xOffset, bgColor)
+	local b = Instance.new("TextButton")
+	b.Size, b.Position, b.BackgroundColor3, b.TextColor3, b.Text, b.Font, b.TextSize, b.Active, b.ZIndex, b.Parent =
+		UDim2.fromOffset(16, TITLE_H - 4), UDim2.new(1, xOffset, 0, 2), bgColor, Color3.fromRGB(255, 255, 255), text, Enum.Font.SourceSansBold, TXT_SZ, true, 12, ui.titleBar
+	addCorner(b, 3)
+	return b
+end
+
+ui.miniBtn, ui.closeBtn, ui.restoreBtn = makeTopBtn("-", -36, Color3.fromRGB(70, 74, 96)), makeTopBtn("X", -18, Color3.fromRGB(170, 50, 50)), Instance.new("TextButton")
+ui.restoreBtn.Name, ui.restoreBtn.Size, ui.restoreBtn.Position, ui.restoreBtn.AnchorPoint, ui.restoreBtn.BackgroundColor3, ui.restoreBtn.TextColor3, ui.restoreBtn.Text, ui.restoreBtn.Font, ui.restoreBtn.TextSize, ui.restoreBtn.Active, ui.restoreBtn.Visible, ui.restoreBtn.ZIndex, ui.restoreBtn.Parent =
+	"RestoreMenuBtn", UDim2.fromOffset(72, 28), UDim2.new(0.5, 0, 0, 8), Vector2.new(0.5, 0), Color3.fromRGB(44, 46, 62), Color3.fromRGB(255, 255, 255), "menu", Enum.Font.SourceSansBold, TXT_SZ, true, false, 50, ui.gui
+addCorner(ui.restoreBtn, 6)
+
+ui.menuBar, ui.menuDungeonHijauBtn, ui.menuTengahBtn = Instance.new("Frame"), Instance.new("TextButton"), Instance.new("TextButton")
+ui.menuBar.Size, ui.menuBar.Position, ui.menuBar.BackgroundColor3, ui.menuBar.BorderSizePixel, ui.menuBar.ZIndex, ui.menuBar.Parent =
+	UDim2.new(1, -6, 0, TAB_H), UDim2.new(0, 3, 0, TITLE_H + 2), Color3.fromRGB(30, 31, 42), 0, 11, ui.frame
+ui.menuDungeonHijauBtn.Size, ui.menuDungeonHijauBtn.Position, ui.menuDungeonHijauBtn.BackgroundColor3, ui.menuDungeonHijauBtn.TextColor3, ui.menuDungeonHijauBtn.Text, ui.menuDungeonHijauBtn.Font, ui.menuDungeonHijauBtn.TextSize, ui.menuDungeonHijauBtn.Active, ui.menuDungeonHijauBtn.ZIndex, ui.menuDungeonHijauBtn.Parent =
+	UDim2.new(0.5, -2, 1, -4), UDim2.new(0, 2, 0, 2), Color3.fromRGB(45, 145, 85), Color3.fromRGB(255, 255, 255), "dungeon hijau", Enum.Font.SourceSansBold, TXT_SZ, true, 12, ui.menuBar
+ui.menuTengahBtn.Size, ui.menuTengahBtn.Position, ui.menuTengahBtn.BackgroundColor3, ui.menuTengahBtn.TextColor3, ui.menuTengahBtn.Text, ui.menuTengahBtn.Font, ui.menuTengahBtn.TextSize, ui.menuTengahBtn.Active, ui.menuTengahBtn.ZIndex, ui.menuTengahBtn.Parent =
+	UDim2.new(0.5, -2, 1, -4), UDim2.new(0.5, 0, 0, 2), Color3.fromRGB(55, 110, 185), Color3.fromRGB(255, 255, 255), "tengah", Enum.Font.SourceSansBold, TXT_SZ, true, 12, ui.menuBar
+addCorner(ui.menuBar, 4); addCorner(ui.menuDungeonHijauBtn, 3); addCorner(ui.menuTengahBtn, 3)
+
+local contentTopY = TITLE_H + TAB_H + 5
+ui.mainContent, ui.mainLayout = Instance.new("ScrollingFrame"), Instance.new("UIListLayout")
+ui.mainContent.Size, ui.mainContent.Position, ui.mainContent.BackgroundTransparency, ui.mainContent.BorderSizePixel, ui.mainContent.ScrollBarThickness, ui.mainContent.ScrollingDirection, ui.mainContent.AutomaticCanvasSize, ui.mainContent.CanvasSize, ui.mainContent.Visible, ui.mainContent.ZIndex, ui.mainContent.Parent =
+	UDim2.new(1, -6, 1, -(contentTopY + 3)), UDim2.new(0, 3, 0, contentTopY), 1, 0, 3, Enum.ScrollingDirection.Y, Enum.AutomaticSize.None, UDim2.new(0, 0, 0, 0), true, 11, ui.frame
+ui.mainLayout.FillDirection, ui.mainLayout.Padding, ui.mainLayout.SortOrder, ui.mainLayout.Parent =
+	Enum.FillDirection.Vertical, UDim.new(0, CARD_GAP), Enum.SortOrder.LayoutOrder, ui.mainContent
+
+local function makeCollapsibleCard(parent, titleText, expandedHeightPx, orderIdx, accentColor, defaultCollapsed)
+	local collapsedHeightPx, isCollapsed = HDR_H + 6, (defaultCollapsed == true)
+	local card, hdr, subMiniBtn, body = Instance.new("Frame"), Instance.new("TextLabel"), Instance.new("TextButton"), Instance.new("Frame")
+	card.Size, card.BackgroundColor3, card.BorderSizePixel, card.LayoutOrder, card.ClipsDescendants, card.ZIndex, card.Parent =
+		UDim2.new(1, -2, 0, isCollapsed and collapsedHeightPx or expandedHeightPx), Color3.fromRGB(34, 34, 45), 0, orderIdx, true, 12, parent
+	hdr.Size, hdr.BackgroundTransparency, hdr.TextColor3, hdr.Text, hdr.TextXAlignment, hdr.TextTruncate, hdr.Font, hdr.TextSize, hdr.ZIndex, hdr.Parent =
+		UDim2.new(1, -20, 0, HDR_H), 1, accentColor or Color3.fromRGB(165, 190, 245), titleText, Enum.TextXAlignment.Left, Enum.TextTruncate.AtEnd, Enum.Font.SourceSansBold, TXT_SZ, 13, card
+	subMiniBtn.Size, subMiniBtn.Position, subMiniBtn.BackgroundColor3, subMiniBtn.TextColor3, subMiniBtn.Text, subMiniBtn.Font, subMiniBtn.TextSize, subMiniBtn.Active, subMiniBtn.ZIndex, subMiniBtn.Parent =
+		UDim2.fromOffset(16, HDR_H), UDim2.new(1, -16, 0, 0), Color3.fromRGB(56, 60, 78), Color3.fromRGB(255, 255, 255), isCollapsed and "+" or "-", Enum.Font.SourceSansBold, TXT_SZ, true, 14, card
+	addCorner(card, 5); addPadding(card, 4, 3); addCorner(subMiniBtn, 3)
+
+	local bodyTop = HDR_H + 2
+	body.Size, body.Position, body.BackgroundTransparency, body.Visible, body.ZIndex, body.Parent =
+		UDim2.new(1, 0, 1, -bodyTop), UDim2.new(0, 0, 0, bodyTop), 1, not isCollapsed, 13, card
+
+	local ctrl = {
+		card = card, body = body, expandedHeight = expandedHeightPx, collapsedHeight = collapsedHeightPx,
+		setCollapsed = function(collapsed)
+			isCollapsed = (collapsed == true)
+			body.Visible, subMiniBtn.Text = not isCollapsed, isCollapsed and "+" or "-"
+			card.Size = UDim2.new(1, -2, 0, isCollapsed and collapsedHeightPx or expandedHeightPx)
+			if app.syncMainMenuHeight then app.syncMainMenuHeight() end
+		end,
+		isCollapsed = function() return isCollapsed end,
+	}
+	bindClick(subMiniBtn, function() if not state.closed then ctrl.setCollapsed(not isCollapsed) end end)
+	table.insert(collections.subMenuControllers, ctrl)
+	return card, body, ctrl
+end
+
+local function collapseAllSubMenus()
+	for _, ctrl in ipairs(collections.subMenuControllers) do
+		if ctrl and ctrl.setCollapsed then ctrl.setCollapsed(true) end
+	end
+	if app.syncMainMenuHeight then app.syncMainMenuHeight() end
+end
+
+local function centerMainMenu()
+	if not state.closed and ui.frame and ui.frame.Parent then
+		ui.frame.AnchorPoint, ui.frame.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0)
+	end
+end
+
+app.syncMainMenuHeight = function()
+	if state.closed or not ui.frame or not ui.frame.Parent then return end
+	local totalH, visibleCount = 0, 0
+	for _, ctrl in ipairs(collections.subMenuControllers) do
+		if ctrl and ctrl.card and ctrl.card.Parent and ctrl.card.Visible then
+			totalH += ctrl.isCollapsed() and ctrl.collapsedHeight or ctrl.expandedHeight
+			visibleCount += 1
+		end
+	end
+	if visibleCount > 1 then totalH += (visibleCount - 1) * CARD_GAP end
+	centerMainMenu()
+	ui.frame.Size = UDim2.fromOffset(PANEL_W, math.clamp(contentTopY + 3 + totalH + 4, MIN_H, MAX_H))
+	ui.mainContent.CanvasSize = UDim2.new(0, 0, 0, totalH + 2)
+end
+
+local _, controlHeightBody = makeCollapsibleCard(ui.mainContent, "AUTO FARM & ATAS", 72, 1, Color3.fromRGB(140, 215, 165), true)
+local row2Y = BTN_H + 3
+ui.toggleBtn, ui.hMinus, ui.hLabel, ui.hPlus = Instance.new("TextButton"), Instance.new("TextButton"), Instance.new("TextLabel"), Instance.new("TextButton")
+ui.toggleBtn.Size, ui.toggleBtn.BackgroundColor3, ui.toggleBtn.TextColor3, ui.toggleBtn.Text, ui.toggleBtn.Font, ui.toggleBtn.TextSize, ui.toggleBtn.Active, ui.toggleBtn.ZIndex, ui.toggleBtn.Parent =
+	UDim2.new(1, 0, 0, BTN_H), Color3.fromRGB(175, 45, 45), Color3.fromRGB(255, 255, 255), "FARM: OFF", Enum.Font.SourceSansBold, TXT_SZ, true, 14, controlHeightBody
+ui.hMinus.Size, ui.hMinus.Position, ui.hMinus.BackgroundColor3, ui.hMinus.TextColor3, ui.hMinus.Text, ui.hMinus.Font, ui.hMinus.TextSize, ui.hMinus.Active, ui.hMinus.ZIndex, ui.hMinus.Parent =
+	UDim2.new(0.22, -2, 0, BTN_H), UDim2.new(0, 0, 0, row2Y), Color3.fromRGB(72, 76, 98), Color3.fromRGB(255, 255, 255), "-", Enum.Font.SourceSansBold, TXT_SZ + 1, true, 14, controlHeightBody
+ui.hLabel.Size, ui.hLabel.Position, ui.hLabel.BackgroundColor3, ui.hLabel.TextColor3, ui.hLabel.Text, ui.hLabel.Font, ui.hLabel.TextSize, ui.hLabel.ZIndex, ui.hLabel.Parent =
+	UDim2.new(0.56, -2, 0, BTN_H), UDim2.new(0.22, 1, 0, row2Y), Color3.fromRGB(46, 48, 64), Color3.fromRGB(255, 255, 255), "ATAS: 9", Enum.Font.SourceSansBold, TXT_SZ, 14, controlHeightBody
+ui.hPlus.Size, ui.hPlus.Position, ui.hPlus.BackgroundColor3, ui.hPlus.TextColor3, ui.hPlus.Text, ui.hPlus.Font, ui.hPlus.TextSize, ui.hPlus.Active, ui.hPlus.ZIndex, ui.hPlus.Parent =
+	UDim2.new(0.22, -2, 0, BTN_H), UDim2.new(0.78, 2, 0, row2Y), Color3.fromRGB(72, 76, 98), Color3.fromRGB(255, 255, 255), "+", Enum.Font.SourceSansBold, TXT_SZ + 1, true, 14, controlHeightBody
+addCorner(ui.toggleBtn, 4); addCorner(ui.hMinus, 3); addCorner(ui.hLabel, 3); addCorner(ui.hPlus, 3)
+
+local _, fpsBody = makeCollapsibleCard(ui.mainContent, "FPS BOOST", 44, 2, Color3.fromRGB(130, 200, 255), true)
+ui.fpsBoostBtn = Instance.new("TextButton")
+ui.fpsBoostBtn.Size, ui.fpsBoostBtn.BackgroundColor3, ui.fpsBoostBtn.TextColor3, ui.fpsBoostBtn.Text, ui.fpsBoostBtn.Font, ui.fpsBoostBtn.TextSize, ui.fpsBoostBtn.Active, ui.fpsBoostBtn.ZIndex, ui.fpsBoostBtn.Parent =
+	UDim2.new(1, 0, 0, BTN_H), Color3.fromRGB(55, 62, 86), Color3.fromRGB(255, 255, 255), "FPS BOOST: OFF", Enum.Font.SourceSansBold, TXT_SZ, true, 14, fpsBody
+addCorner(ui.fpsBoostBtn, 4)
+
+local _, configBody = makeCollapsibleCard(ui.mainContent, "CONFIG", 116, 3, Color3.fromRGB(130, 220, 175), true)
+ui.configNameBox = Instance.new("TextBox")
+ui.configNameBox.Size, ui.configNameBox.BackgroundColor3, ui.configNameBox.TextColor3, ui.configNameBox.PlaceholderText, ui.configNameBox.PlaceholderColor3, ui.configNameBox.Text, ui.configNameBox.ClearTextOnFocus, ui.configNameBox.Font, ui.configNameBox.TextSize, ui.configNameBox.ZIndex, ui.configNameBox.Parent =
+	UDim2.new(1, 0, 0, 18), Color3.fromRGB(42, 42, 56), Color3.fromRGB(255, 255, 255), "Nama config...", Color3.fromRGB(150, 155, 175), "Default", false, Enum.Font.SourceSans, TXT_SZ, 14, configBody
+addCorner(ui.configNameBox, 3)
+
+local function makeCfgActBtn(text, wScale, xScale, xOff, bgColor)
+	local b = Instance.new("TextButton")
+	b.Size, b.Position, b.BackgroundColor3, b.TextColor3, b.Text, b.Font, b.TextSize, b.Active, b.ZIndex, b.Parent =
+		UDim2.new(wScale, -2, 0, 18), UDim2.new(xScale, xOff, 0, 20), bgColor, Color3.fromRGB(255, 255, 255), text, Enum.Font.SourceSansBold, TXT_SZ, true, 14, configBody
+	addCorner(b, 3)
+	return b
+end
+
+ui.saveCfgBtn, ui.editCfgBtn, ui.delCfgBtn =
+	makeCfgActBtn("Save", 0.34, 0, 0, Color3.fromRGB(45, 135, 88)),
+	makeCfgActBtn("Edit", 0.33, 0.34, 1, Color3.fromRGB(170, 128, 35)),
+	makeCfgActBtn("Del", 0.33, 0.67, 2, Color3.fromRGB(170, 48, 48))
+
+ui.configScroll, ui.configLayout = Instance.new("ScrollingFrame"), Instance.new("UIListLayout")
+ui.configScroll.Size, ui.configScroll.Position, ui.configScroll.BackgroundColor3, ui.configScroll.BorderSizePixel, ui.configScroll.ScrollBarThickness, ui.configScroll.CanvasSize, ui.configScroll.ZIndex, ui.configScroll.Parent =
+	UDim2.new(1, 0, 1, -41), UDim2.new(0, 0, 0, 41), Color3.fromRGB(22, 22, 30), 0, 2, UDim2.new(0, 0, 0, 0), 14, configBody
+ui.configLayout.Padding, ui.configLayout.SortOrder, ui.configLayout.Parent = UDim.new(0, 2), Enum.SortOrder.LayoutOrder, ui.configScroll
+addCorner(ui.configScroll, 3)
+
+local _, statusBody = makeCollapsibleCard(ui.mainContent, "STATUS", 116, 4, Color3.fromRGB(235, 195, 120), true)
+ui.infoLabel, ui.historyBtn = Instance.new("TextLabel"), Instance.new("TextButton")
+ui.infoLabel.Size, ui.infoLabel.Position, ui.infoLabel.BackgroundTransparency, ui.infoLabel.TextColor3, ui.infoLabel.Text, ui.infoLabel.TextXAlignment, ui.infoLabel.TextYAlignment, ui.infoLabel.TextWrapped, ui.infoLabel.Font, ui.infoLabel.TextSize, ui.infoLabel.ZIndex, ui.infoLabel.Parent =
+	UDim2.new(1, 0, 0, 72), UDim2.new(0, 0, 0, 0), 1, Color3.fromRGB(235, 235, 240), "Menu: tengah\nPVP: UNKNOWN\nHadiah: -\nStatus: Idle\nDurasi: 00:00:00", Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, Enum.Font.SourceSans, TXT_SZ, 14, statusBody
+ui.historyBtn.Size, ui.historyBtn.Position, ui.historyBtn.BackgroundColor3, ui.historyBtn.TextColor3, ui.historyBtn.Text, ui.historyBtn.Font, ui.historyBtn.TextSize, ui.historyBtn.Active, ui.historyBtn.ZIndex, ui.historyBtn.Parent =
+	UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 0, 74), Color3.fromRGB(68, 92, 148), Color3.fromRGB(255, 255, 255), "History (0)", Enum.Font.SourceSansBold, TXT_SZ, true, 14, statusBody
+addCorner(ui.historyBtn, 3)
+
+ui.miniStatusFrame, ui.miniStatusTitleBar, ui.miniStatusTitle, ui.miniStatusLabel =
+	Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel"), Instance.new("TextLabel")
+ui.miniStatusFrame.Name, ui.miniStatusFrame.Size, ui.miniStatusFrame.Position, ui.miniStatusFrame.AnchorPoint, ui.miniStatusFrame.BackgroundColor3, ui.miniStatusFrame.BorderSizePixel, ui.miniStatusFrame.Active, ui.miniStatusFrame.Visible, ui.miniStatusFrame.ZIndex, ui.miniStatusFrame.Parent =
+	"MiniStatusPanel", UDim2.fromOffset(PANEL_W, 114), UDim2.fromOffset(12, 44), Vector2.new(0, 0), Color3.fromRGB(24, 24, 32), 0, true, false, 20, ui.gui
+ui.miniStatusTitleBar.Size, ui.miniStatusTitleBar.BackgroundColor3, ui.miniStatusTitleBar.BorderSizePixel, ui.miniStatusTitleBar.ZIndex, ui.miniStatusTitleBar.Parent =
+	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(62, 54, 36), 0, 21, ui.miniStatusFrame
+ui.miniStatusTitle.Size, ui.miniStatusTitle.Position, ui.miniStatusTitle.BackgroundTransparency, ui.miniStatusTitle.TextColor3, ui.miniStatusTitle.Text, ui.miniStatusTitle.TextXAlignment, ui.miniStatusTitle.Font, ui.miniStatusTitle.TextSize, ui.miniStatusTitle.ZIndex, ui.miniStatusTitle.Parent =
+	UDim2.new(1, -12, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(245, 210, 135), "STATUS", Enum.TextXAlignment.Left, Enum.Font.SourceSansBold, TXT_SZ, 22, ui.miniStatusTitleBar
+ui.miniStatusLabel.Size, ui.miniStatusLabel.Position, ui.miniStatusLabel.BackgroundTransparency, ui.miniStatusLabel.TextColor3, ui.miniStatusLabel.Text, ui.miniStatusLabel.TextXAlignment, ui.miniStatusLabel.TextYAlignment, ui.miniStatusLabel.TextWrapped, ui.miniStatusLabel.Font, ui.miniStatusLabel.TextSize, ui.miniStatusLabel.ZIndex, ui.miniStatusLabel.Parent =
+	UDim2.new(1, -10, 1, -(TITLE_H + 4)), UDim2.new(0, 5, 0, TITLE_H + 2), 1, Color3.fromRGB(235, 235, 240), "Menu: tengah\nPVP: UNKNOWN\nHadiah: -\nStatus: Idle\nDurasi: 00:00:00", Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, Enum.Font.SourceSans, TXT_SZ, 22, ui.miniStatusFrame
+addCorner(ui.miniStatusFrame, 6); addCorner(ui.miniStatusTitleBar, 6)
+
+ui.historyFrame, ui.histTitleBar, ui.histTitle, ui.histCloseBtn, ui.historyScroll, ui.historyListLayout =
+	Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel"), Instance.new("TextButton"), Instance.new("ScrollingFrame"), Instance.new("UIListLayout")
+ui.historyFrame.Name, ui.historyFrame.Size, ui.historyFrame.Position, ui.historyFrame.AnchorPoint, ui.historyFrame.BackgroundColor3, ui.historyFrame.BorderSizePixel, ui.historyFrame.Active, ui.historyFrame.Visible, ui.historyFrame.ZIndex, ui.historyFrame.Parent =
+	"RewardHistoryMenu", UDim2.fromOffset(PANEL_W, 210), UDim2.fromOffset(258, 80), Vector2.new(0, 0), Color3.fromRGB(24, 24, 32), 0, true, false, 20, ui.gui
+ui.histTitleBar.Size, ui.histTitleBar.BackgroundColor3, ui.histTitleBar.BorderSizePixel, ui.histTitleBar.ZIndex, ui.histTitleBar.Parent =
+	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(48, 56, 82), 0, 21, ui.historyFrame
+ui.histTitle.Size, ui.histTitle.Position, ui.histTitle.BackgroundTransparency, ui.histTitle.TextColor3, ui.histTitle.Text, ui.histTitle.TextXAlignment, ui.histTitle.Font, ui.histTitle.TextSize, ui.histTitle.ZIndex, ui.histTitle.Parent =
+	UDim2.new(1, -24, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(255, 255, 255), "HISTORY HADIAH", Enum.TextXAlignment.Left, Enum.Font.SourceSansBold, TXT_SZ, 22, ui.histTitleBar
+ui.histCloseBtn.Size, ui.histCloseBtn.Position, ui.histCloseBtn.BackgroundColor3, ui.histCloseBtn.TextColor3, ui.histCloseBtn.Text, ui.histCloseBtn.Font, ui.histCloseBtn.TextSize, ui.histCloseBtn.Active, ui.histCloseBtn.ZIndex, ui.histCloseBtn.Parent =
+	UDim2.fromOffset(16, TITLE_H - 4), UDim2.new(1, -18, 0, 2), Color3.fromRGB(170, 50, 50), Color3.fromRGB(255, 255, 255), "X", Enum.Font.SourceSansBold, TXT_SZ, true, 22, ui.histTitleBar
+ui.historyScroll.Size, ui.historyScroll.Position, ui.historyScroll.BackgroundColor3, ui.historyScroll.BorderSizePixel, ui.historyScroll.ScrollBarThickness, ui.historyScroll.CanvasSize, ui.historyScroll.ZIndex, ui.historyScroll.Parent =
+	UDim2.new(1, -8, 1, -(TITLE_H + 8)), UDim2.new(0, 4, 0, TITLE_H + 4), Color3.fromRGB(30, 30, 40), 0, 3, UDim2.new(0, 0, 0, 0), 21, ui.historyFrame
+ui.historyListLayout.FillDirection, ui.historyListLayout.Padding, ui.historyListLayout.SortOrder, ui.historyListLayout.Parent =
+	Enum.FillDirection.Vertical, UDim.new(0, 3), Enum.SortOrder.LayoutOrder, ui.historyScroll
+addCorner(ui.historyFrame, 6); addCorner(ui.histTitleBar, 6); addCorner(ui.histCloseBtn, 3); addCorner(ui.historyScroll, 4); addPadding(ui.historyScroll, 4, 4)
+
+local function positionMinimizedStatusAndHistory()
+	if state.closed then return end
+	local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
+	local statusX = math.clamp(12, 4, math.max(4, vp.X - PANEL_W - 4))
+	local statusY = math.clamp(44, 4, math.max(4, vp.Y - ui.miniStatusFrame.Size.Y.Offset - 4))
+	ui.miniStatusFrame.Position = UDim2.fromOffset(statusX, statusY)
+
+	local histX = statusX + PANEL_W + 8
+	local histY = statusY
+	if histX + PANEL_W > vp.X - 4 then
+		histX, histY = statusX, math.min(math.max(4, vp.Y - ui.historyFrame.Size.Y.Offset - 4), statusY + ui.miniStatusFrame.Size.Y.Offset + 6)
+	end
+	ui.historyFrame.Position = UDim2.fromOffset(math.floor(histX), math.floor(histY))
+end
+
+app.syncMainMenuHeight()
+centerMainMenu()
+
+local function syncMenuTabsUI()
+	local isGreen = (state.mode == "dungeon hijau")
+	ui.menuDungeonHijauBtn.BackgroundColor3, ui.menuDungeonHijauBtn.TextColor3 =
+		isGreen and Color3.fromRGB(45, 145, 85) or Color3.fromRGB(52, 56, 76), isGreen and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(215, 220, 238)
+	ui.menuTengahBtn.BackgroundColor3, ui.menuTengahBtn.TextColor3 =
+		(not isGreen) and Color3.fromRGB(55, 110, 185) or Color3.fromRGB(52, 56, 76), (not isGreen) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(215, 220, 238)
+end
+
+local function syncHeightLabel()
+	if ui.hLabel and ui.hLabel.Parent then ui.hLabel.Text = "ATAS: " .. tostring(cfg.height) end
+end
+
+local function syncFpsBoostButton()
+	if ui.fpsBoostBtn and ui.fpsBoostBtn.Parent then
+		ui.fpsBoostBtn.Text, ui.fpsBoostBtn.BackgroundColor3 =
+			state.fpsEnabled and "FPS BOOST: ON" or "FPS BOOST: OFF", state.fpsEnabled and Color3.fromRGB(35, 155, 105) or Color3.fromRGB(55, 62, 86)
+	end
+end
+
+local function updateFarmDurationTracker()
+	local now = os.clock()
+	if state.running and not state.closed then
+		if state.lastTick then state.elapsed += math.max(0, now - state.lastTick) end
+		state.lastTick = now
+	else
+		state.lastTick = nil
+	end
+end
+
+app.renderStatusPanel = function()
+	if state.closed then return end
+	updateFarmDurationTracker()
+	local pvpText = (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") and "ON (PVP->andariwxyz)" or tostring(state.pvpStatus or "UNKNOWN")
+	local txt = string.format("Menu: %s\nPVP: %s\nHadiah: %s\n%s\nDurasi: %s", state.mode, pvpText, tostring(state.lastRewardText or "-"), state.statusLine, formatDurationHMS(state.elapsed))
+	if ui.infoLabel and ui.infoLabel.Parent then ui.infoLabel.Text = txt end
+	if ui.miniStatusLabel and ui.miniStatusLabel.Parent then ui.miniStatusLabel.Text = txt end
+end
+
+local function setStatusText(txt)
+	if type(txt) == "string" and txt ~= "" then state.statusLine = txt end
+	app.renderStatusPanel()
+end
+
+app.refreshHistoryMenuUI = function()
+	if state.closed or not ui.historyScroll or not ui.historyScroll.Parent then return end
+	for _, ch in ipairs(ui.historyScroll:GetChildren()) do
+		if ch:IsA("Frame") then ch:Destroy() end
+	end
+	local count = #state.rewardHistory
+	for idx = count, 1, -1 do
+		local entry, row, lbl = state.rewardHistory[idx], Instance.new("Frame"), Instance.new("TextLabel")
+		row.Size, row.BackgroundColor3, row.BorderSizePixel, row.LayoutOrder, row.ZIndex, row.Parent =
+			UDim2.new(1, -4, 0, 26), Color3.fromRGB(40, 40, 54), 0, (count - idx) + 1, 22, ui.historyScroll
+		addCorner(row, 3)
+		lbl.Size, lbl.Position, lbl.BackgroundTransparency, lbl.TextColor3, lbl.TextXAlignment, lbl.TextWrapped, lbl.Font, lbl.TextSize, lbl.Text, lbl.ZIndex, lbl.Parent =
+			UDim2.new(1, -6, 1, 0), UDim2.new(0, 3, 0, 0), 1, Color3.fromRGB(240, 240, 248), Enum.TextXAlignment.Left, true, Enum.Font.SourceSans, TXT_SZ, string.format("#%d [%s] %s", idx, tostring(entry.time), tostring(entry.text)), 23, row
+	end
+	ui.historyScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(0, count * 29))
+end
+
+-- Zone & Waypoint State
+local function resetDungeonRoute(startIndex, resetProgress)
+	local idx = math.clamp(startIndex or 1, 1, #DUNGEON_WAYPOINTS)
+	routeState.index, routeState.clearedAt, routeState.zeroEnemyHoldStart = idx, nil, nil
+	if resetProgress then routeState.lastVisitedIndex, routeState.savedIndex = idx, idx end
+end
+
+local function saveCurrentWaypointProgress()
+	local idx = math.clamp(routeState.index or routeState.lastVisitedIndex or routeState.savedIndex or 1, 1, #DUNGEON_WAYPOINTS)
+	routeState.savedIndex, routeState.lastVisitedIndex, routeState.clearedAt, routeState.zeroEnemyHoldStart = idx, idx, nil, nil
+end
+
+local function resetChestRewardLock()
+	state.chestClaimedThisOpening, state.pendingRewardCandidate, state.pendingRewardObj = false, nil, nil
+	state.pendingRewardToken += 1
+end
+
+local function isNearSpawnOrigin(hrp)
+	return hrp and hrp.Parent and (hrp.Position - SPAWN_ORIGIN_POS).Magnitude <= SPAWN_TRIGGER_RADIUS
+end
+
+local function resetStateOnReturnToSpawn()
+	state.bathariDurgaDefeated, state.durgaDefeatedPvpOn, state.lastLocName = false, false, nil
+	resetChestRewardLock()
+end
+
+local function findAliveDurgaModelNear(hrp, maxDist)
+	local myPos, limit = (hrp and hrp.Parent) and hrp.Position or nil, maxDist or 600
+	for _, entry in ipairs(collections.cachedEnemyEntries) do
+		if entry.isDurga and entry.model and entry.model.Parent and entry.hum and entry.hum.Health > 0 and entry.root then
+			if not myPos or (myPos - entry.root.Position).Magnitude <= limit then return entry.model, entry.root, entry.hum end
+		end
+	end
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("Model") and child ~= player.Character and hasKeyword(child.Name:lower(), KEYWORDS.durgaArea) then
+			local hum = child:FindFirstChildOfClass("Humanoid") or child:FindFirstChildWhichIsA("Humanoid", true)
+			if hum and hum.Health > 0 then
+				local root = child:FindFirstChild("HumanoidRootPart") or child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")
+				if root and (not myPos or (myPos - root.Position).Magnitude <= limit) then return child, root, hum end
+			end
+		end
+	end
+	return nil
+end
+
+local function isNearOrAtDurgaLocation(hrp)
+	if state.lastLocName and hasKeyword(state.lastLocName:lower(), KEYWORDS.durgaArea) then return true end
+	if hrp and hrp.Parent then
+		for _, child in ipairs(Workspace:GetChildren()) do
+			if child ~= player.Character and hasKeyword(child.Name:lower(), KEYWORDS.durgaArea) then
+				local p = child:IsA("BasePart") and child or (child:IsA("Model") and (child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")) or nil)
+				if p and (hrp.Position - p.Position).Magnitude <= 160 then return true end
+			end
+		end
+	end
+	return false
+end
+
+local function parsePvpFlagFromValue(val)
+	if type(val) == "boolean" then return val and "ON" or "OFF"
+	elseif type(val) == "number" then return (val ~= 0) and "ON" or "OFF"
+	elseif type(val) == "string" then
+		local low = val:lower()
+		if string.find(low, "off", 1, true) or string.find(low, "disable", 1, true) or string.find(low, "nonaktif", 1, true) or string.find(low, "safe", 1, true) then return "OFF"
+		elseif string.find(low, "on", 1, true) or string.find(low, "enable", 1, true) or string.find(low, "aktif", 1, true) or string.find(low, "combat", 1, true) then return "ON" end
+	end
+	return nil
+end
+
+local function detectPvpStatus()
+	local wsPvp = Workspace:GetAttribute("PvP")
+	if wsPvp ~= nil then
+		local parsed = parsePvpFlagFromValue(wsPvp)
+		if parsed then return parsed, "Attr:Workspace.PvP" end
+	end
+	for _, container in ipairs({ Workspace, player, player.Character }) do
+		if container then
+			for attrName, attrVal in pairs(container:GetAttributes()) do
+				if string.find(tostring(attrName):lower(), "pvp", 1, true) then
+					local parsed = parsePvpFlagFromValue(attrVal)
+					if parsed then return parsed, "Attr:" .. container.Name .. "." .. tostring(attrName) end
+				end
+			end
+		end
+	end
+	return "UNKNOWN", "Workspace.PvP tidak ditemukan"
+end
+
+local function logPvpStatusIfChanged(force)
+	local now = os.clock()
+	if not force and (now - state.lastPvpLog) < 1.2 then return end
+	local status, src = detectPvpStatus()
+	if force or status ~= state.pvpStatus or src ~= state.pvpSource then
+		local prev = state.pvpStatus
+		state.prevPvpStatus, state.pvpStatus, state.pvpSource, state.lastPvpLog = prev, status, src, now
+		local _, hrp = getMyChar()
+		if isNearSpawnOrigin(hrp) or (status == "OFF" and (prev == "ON" or state.durgaDefeatedPvpOn or state.bathariDurgaDefeated)) then
+			resetStateOnReturnToSpawn()
+		end
+		app.renderStatusPanel()
+	end
+end
+
+local function getCurrentLocationName(hrp)
+	if not hrp or not hrp.Parent then return nil end
+	local attrLoc = player:GetAttribute("Location") or player:GetAttribute("Zone") or player:GetAttribute("Area")
+		or (player.Character and (player.Character:GetAttribute("Location") or player.Character:GetAttribute("Zone") or player.Character:GetAttribute("Area")))
+	if type(attrLoc) == "string" and attrLoc ~= "" then return attrLoc end
+	return nil
+end
+
+-- Chest Reward Listener
+local function isInsideDurgaChestGui(obj)
+	if not obj or not obj.Parent or obj == ui.gui or obj:IsDescendantOf(ui.gui) then return false end
+	local anc = obj.Parent
+	while anc and anc ~= playerGui do
+		local low = anc.Name:lower()
+		if string.find(low, "sinematikpetihadiah", 1, true) or string.find(low, "petihadiah", 1, true)
+			or string.find(low, "peti_hadiah", 1, true) or string.find(low, "peti bathari durga", 1, true)
+			or string.find(low, "batharidurga", 1, true) or string.find(low, "durga", 1, true)
+			or string.find(low, "chest", 1, true)
+		then return true end
+		anc = anc.Parent
+	end
+	return false
+end
+
+local function isValidChestReward(rawText)
+	local clean = tostring(rawText or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if clean == "" or #clean > 36 or string.find(clean, "[·|/\n]") then return nil end
+	local low = clean:lower()
+	if string.find(low, "pemenang", 1, true) or string.find(low, "putaran gratis", 1, true)
+		or string.find(low, "untuk mendapatkan", 1, true) or string.find(low, "peti anugerah", 1, true)
+		or string.find(low, "takdir harta", 1, true) or string.find(low, "tersimpan di data peran", 1, true)
+		or string.find(low, "@", 1, true)
+	then return nil end
+	if low == "joran naga geni" or low == "joran naga negi" or string.match(low, "^joran%s*naga%s*geni%s*%(?1x?%)?$") or string.match(low, "^1x%s*joran%s*naga%s*geni$") then
+		return "Joran Naga Geni", true
+	end
+	local multA = string.match(low, "^putaran%s*peran%s*([1-5])%s*x$") or string.match(low, "^putaran%s*peran%s*x%s*([1-5])$") or string.match(low, "^putaran%s*peran%s*%(([1-5])x?%)$")
+	if multA then return string.format("Putaran Peran %sx", multA), true end
+	local multB = string.match(low, "^([1-5])%s*x%s*putaran%s*peran$") or string.match(low, "^x%s*([1-5])%s*putaran%s*peran$")
+	if multB then return string.format("Putaran Peran %sx", multB), true end
+	if low == "putaran peran" then return "Putaran Peran", false end
+	return nil
+end
+
+local function findSiblingMultiplier(obj)
+	local container = obj and obj.Parent
+	for _ = 1, 2 do
+		if not container or container == playerGui then break end
+		for _, desc in ipairs(container:GetDescendants()) do
+			if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc ~= obj and desc.Visible then
+				local txt = tostring(desc.Text or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+				local m = string.match(txt, "^([1-5])%s*x$") or string.match(txt, "^x%s*([1-5])$")
+				if m then return m end
+			end
+		end
+		container = container.Parent
+	end
+	return nil
+end
+
+local function commitRewardObtained(finalText)
+	if state.chestClaimedThisOpening or not finalText then return end
+	local low, now = finalText:lower(), os.clock()
+	if low == state.lastRecordedRewardNorm and (now - state.lastRewardStamp) < 3.0 then return end
+	state.chestClaimedThisOpening, state.lastRecordedRewardNorm, state.lastRewardStamp, state.lastRewardText = true, low, now, finalText
+	state.pendingRewardCandidate, state.pendingRewardObj = nil, nil
+	table.insert(state.rewardHistory, { time = os.date("%H:%M:%S"), text = finalText })
+	if #state.rewardHistory > 50 then table.remove(state.rewardHistory, 1) end
+	if ui.historyBtn and ui.historyBtn.Parent then ui.historyBtn.Text = string.format("History (%d)", #state.rewardHistory) end
+	if ui.historyFrame.Visible then app.refreshHistoryMenuUI() end
+	app.renderStatusPanel()
+end
+
+local function recordRewardObtained(rewardText, sourceObj)
+	if state.chestClaimedThisOpening then return end
+	local extracted, isComplete = isValidChestReward(rewardText)
+	if not extracted then return end
+	if not isComplete and extracted == "Putaran Peran" then
+		local m = findSiblingMultiplier(sourceObj)
+		if m then extracted = string.format("Putaran Peran %sx", m) end
+	end
+	state.pendingRewardCandidate, state.pendingRewardObj = extracted, sourceObj
+	state.pendingRewardToken += 1
+	local myToken = state.pendingRewardToken
+	task.delay(0.65, function()
+		if state.closed or state.chestClaimedThisOpening or myToken ~= state.pendingRewardToken then return end
+		local finalText = state.pendingRewardCandidate
+		if finalText == "Putaran Peran" then
+			local m = findSiblingMultiplier(state.pendingRewardObj)
+			finalText = m and string.format("Putaran Peran %sx", m) or "Putaran Peran 1x"
+		end
+		commitRewardObtained(finalText)
+	end)
+end
+
+local function hookRewardListeners()
+	local function checkObj(obj)
+		if obj and not state.closed and not state.chestClaimedThisOpening and obj ~= ui.gui and not obj:IsDescendantOf(ui.gui) then
+			if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible and isInsideDurgaChestGui(obj) then recordRewardObtained(obj.Text, obj) end
+		end
+	end
+	local function attach(desc)
+		if not desc or state.closed or desc == ui.gui or desc:IsDescendantOf(ui.gui) then return end
+		if isInsideDurgaChestGui(desc) and (desc:IsA("GuiObject") or desc:IsA("ScreenGui")) then
+			if desc:IsA("GuiObject") then
+				table.insert(collections.connections, desc:GetPropertyChangedSignal("Visible"):Connect(function()
+					if not desc.Visible then resetChestRewardLock() elseif desc:IsA("TextLabel") or desc:IsA("TextButton") then checkObj(desc) end
+				end))
+			end
+			table.insert(collections.connections, desc.AncestryChanged:Connect(function(_, p) if not p then resetChestRewardLock() end end))
+		end
+		if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and isInsideDurgaChestGui(desc) and not collections.hookedRewardObjects[desc] then
+			collections.hookedRewardObjects[desc] = true
+			task.defer(function() checkObj(desc) end)
+			table.insert(collections.connections, desc:GetPropertyChangedSignal("Text"):Connect(function() checkObj(desc) end))
+		end
+	end
+	if playerGui then
+		for _, desc in ipairs(playerGui:GetDescendants()) do attach(desc) end
+		table.insert(collections.connections, playerGui.DescendantAdded:Connect(function(desc) if not state.closed then attach(desc) end end))
+	end
+end
+
+-- FPS Boost
+local function isProtectedGameplayObject(inst)
+	return not inst or inst == ui.gui or inst:IsDescendantOf(ui.gui)
+		or (player.Character and (inst == player.Character or inst:IsDescendantOf(player.Character)))
+		or inst:FindFirstAncestorOfClass("Humanoid") ~= nil
+end
+
+local function isVegetationOrUselessVisualPart(inst)
+	if not inst or not inst:IsA("BasePart") or isProtectedGameplayObject(inst) then return false end
+	if hasKeyword(inst.Name:lower(), KEYWORDS.veg) or hasKeyword(inst.Name:lower(), KEYWORDS.visual) then return true end
+	local anc, depth = inst.Parent, 0
+	while anc and anc ~= Workspace and depth < 4 do
+		if hasKeyword(anc.Name:lower(), KEYWORDS.veg) or hasKeyword(anc.Name:lower(), KEYWORDS.visual) then return true end
+		anc, depth = anc.Parent, depth + 1
+	end
+	return false
+end
+
+local function optimizeVisualInstance(inst)
+	if not inst or not inst.Parent or inst:IsDescendantOf(ui.gui) then return end
+	if inst:IsA("Atmosphere") then
+		if collections.fpsEffects[inst] == nil then collections.fpsEffects[inst] = { kind = "atmosphere", density = inst.Density } end
+		inst.Density = 0
+	elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Fire") or inst:IsA("Smoke") or inst:IsA("Sparkles") or inst:IsA("SelectionBox") or inst:IsA("Highlight") or inst:IsA("PostEffect") or inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
+		if collections.fpsEffects[inst] == nil then collections.fpsEffects[inst] = { kind = "enabled", enabled = inst.Enabled } end
+		inst.Enabled = false
+	elseif (inst:IsA("BillboardGui") or inst:IsA("SurfaceGui")) and not isProtectedGameplayObject(inst) then
+		if collections.fpsEffects[inst] == nil then collections.fpsEffects[inst] = { kind = "enabled", enabled = inst.Enabled } end
+		inst.Enabled = false
+	elseif (inst:IsA("Decal") or inst:IsA("Texture")) and not isProtectedGameplayObject(inst) then
+		if collections.fpsEffects[inst] == nil then collections.fpsEffects[inst] = { kind = "tex", transparency = inst.Transparency } end
+		inst.Transparency = 1
+	elseif inst:IsA("BasePart") or inst:IsA("SpecialMesh") then
+		if inst:IsA("BasePart") and isVegetationOrUselessVisualPart(inst) then
+			if collections.fpsVeg[inst] == nil then
+				collections.fpsVeg[inst] = { localMod = inst.LocalTransparencyModifier, canCollide = inst.CanCollide, castShadow = inst.CastShadow, transparency = inst.Transparency }
+			end
+			inst.CastShadow, inst.LocalTransparencyModifier, inst.Transparency, inst.CanCollide = false, 1, 1, false
+		elseif inst:IsA("BasePart") and not isProtectedGameplayObject(inst) then
+			if collections.fpsMats[inst] == nil then
+				collections.fpsMats[inst] = { material = inst.Material, reflectance = inst.Reflectance, castShadow = inst.CastShadow }
+			end
+			inst.CastShadow, inst.Reflectance = false, 0
+			if inst.Material ~= Enum.Material.SmoothPlastic and inst.Material ~= Enum.Material.Neon then inst.Material = Enum.Material.SmoothPlastic end
+		end
+	end
+end
+
+local function enqueueFpsRoot(root)
+	task.spawn(function()
+		if not root or not root.Parent or not state.fpsEnabled or state.closed then return end
+		local ok, descList = pcall(function() return root:GetDescendants() end)
+		if not ok or not descList then return end
+		for i = 1, #descList do
+			if not state.fpsEnabled or state.closed then return end
+			state.fpsQueue[#state.fpsQueue + 1] = descList[i]
+			if i % 600 == 0 then task.wait() end
+		end
+		if not state.fpsWorkerRunning then
+			state.fpsWorkerRunning = true
+			while state.fpsEnabled and not state.closed and state.fpsQueueIdx <= #state.fpsQueue do
+				local count = 0
+				while state.fpsEnabled and not state.closed and state.fpsQueueIdx <= #state.fpsQueue and count < 60 do
+					local item = state.fpsQueue[state.fpsQueueIdx]
+					state.fpsQueue[state.fpsQueueIdx], state.fpsQueueIdx, count = nil, state.fpsQueueIdx + 1, count + 1
+					if item then pcall(optimizeVisualInstance, item) end
+				end
+				if state.fpsQueueIdx > #state.fpsQueue then break end
+				RunService.Heartbeat:Wait()
+			end
+			table.clear(state.fpsQueue); state.fpsQueueIdx, state.fpsWorkerRunning = 1, false
+		end
+	end)
+end
+
+app.applyFpsBoost = function(enabled)
+	state.fpsEnabled = (enabled == true)
+	syncFpsBoostButton()
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
+	if state.fpsEnabled then
+		if state.origShadows == nil then
+			pcall(function()
+				state.origShadows, state.origFogEnd, state.origFogStart, state.origDiff, state.origSpec =
+					Lighting.GlobalShadows, Lighting.FogEnd, Lighting.FogStart, Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale
+				if terrain then
+					state.origTerrainDeco, state.origWaterWave, state.origWaterRefl = terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance
+				end
 			end)
 		end
-		tapPos(cfg.kerisPos)
-		setStatusText(string.format("%s: %s (%.0fm | Atas:%d)%s", targetBridge.name, bEnemy.Name, bDist, cfg.height, dodged and " | DODGE" or ""))
-		return true
-	end
-
-	if targetBridge.id == 1 and hasEnemyNearBridge1() then
-		setStatusText("Masih ada musuh di area Jembatan 1 -> Fokus Jembatan 1")
-		return true
-	end
-
-	state.activeModel = nil
-	state.activePart = nil
-	state.checkingBridgeId = nil
-	updateHeightForTarget(nil)
-	restoreExpandedHitboxes()
-	if targetBridge.id == 1 then
-		state.bridge1Stopped = true
+		pcall(function()
+			Lighting.GlobalShadows, Lighting.FogStart, Lighting.FogEnd, Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale = false, 100000, 100000, 0, 0
+			if terrain then terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance = false, 0, 0 end
+		end)
+		enqueueFpsRoot(Workspace); enqueueFpsRoot(Lighting)
 	else
-		state.bridge2Stopped = true
+		table.clear(state.fpsQueue); state.fpsQueueIdx, state.fpsWorkerRunning = 1, false
+		pcall(function()
+			if state.origShadows ~= nil then Lighting.GlobalShadows = state.origShadows end
+			if state.origFogEnd ~= nil then Lighting.FogEnd = state.origFogEnd end
+			if state.origFogStart ~= nil then Lighting.FogStart = state.origFogStart end
+			if state.origDiff ~= nil then Lighting.EnvironmentDiffuseScale = state.origDiff end
+			if state.origSpec ~= nil then Lighting.EnvironmentSpecularScale = state.origSpec end
+			if terrain then
+				if state.origTerrainDeco ~= nil then terrain.Decoration = state.origTerrainDeco end
+				if state.origWaterWave ~= nil then terrain.WaterWaveSize = state.origWaterWave end
+				if state.origWaterRefl ~= nil then terrain.WaterReflectance = state.origWaterRefl end
+			end
+		end)
+		for inst, saved in pairs(collections.fpsEffects) do
+			if inst and inst.Parent then
+				if saved.kind == "enabled" then pcall(function() inst.Enabled = saved.enabled end)
+				elseif saved.kind == "atmosphere" then pcall(function() inst.Density = saved.density or 0 end)
+				elseif saved.kind == "tex" then pcall(function() inst.Transparency = saved.transparency end) end
+			end
+			collections.fpsEffects[inst] = nil
+		end
+		for part, saved in pairs(collections.fpsVeg) do
+			if part and part.Parent and part:IsA("BasePart") then
+				pcall(function()
+					part.LocalTransparencyModifier, part.CanCollide, part.CastShadow = saved.localMod or 0, saved.canCollide, saved.castShadow
+					if saved.transparency ~= nil then part.Transparency = saved.transparency end
+				end)
+			end
+			collections.fpsVeg[part] = nil
+		end
+		for part, saved in pairs(collections.fpsMats) do
+			if part and part.Parent and part:IsA("BasePart") then
+				pcall(function() part.Material, part.Reflectance, part.CastShadow = saved.material, saved.reflectance or 0, saved.castShadow end)
+			end
+			collections.fpsMats[part] = nil
+		end
 	end
-	setStatusText(string.format("%s habis -> Stop cek.", targetBridge.name))
-	return forceFourRemaining
 end
+
+-- Config
+local function buildCurrentConfigData()
+	return {
+		menuMode = state.mode, heightOffset = cfg.dynamicHeight and cfg.savedHeight or cfg.height,
+		slot1WeaponName = state.lockedSlot1 or cfg.slot1Weapon, kerisX = cfg.kerisPos.X, kerisY = cfg.kerisPos.Y,
+		ultX = cfg.ultPos.X, ultY = cfg.ultPos.Y, autoUltEnabled = cfg.autoUlt, ultCooldown = cfg.ultCooldown,
+		ultKeyName = cfg.ultKey and cfg.ultKey.Name or "R", autoDodgeEnabled = cfg.autoDodge,
+		dodgeKeyName = cfg.dodgeKey and cfg.dodgeKey.Name or "Q", expandHitboxEnabled = cfg.expandHitbox,
+		hitboxExpandX = cfg.hitboxSize.X, hitboxExpandY = cfg.hitboxSize.Y, hitboxExpandZ = cfg.hitboxSize.Z,
+		fpsBoostEnabled = state.fpsEnabled,
+	}
+end
+
+local function applyConfigData(data)
+	if type(data) ~= "table" then return end
+	if data.menuMode == "dungeon hijau" or data.menuMode == "tengah" then state.mode = data.menuMode; syncMenuTabsUI() end
+	cfg.savedHeight = (type(data.heightOffset) == "number") and math.clamp(data.heightOffset, 1, 24) or cfg.defaultHeight
+	cfg.dynamicHeight, cfg.height = false, cfg.savedHeight; syncHeightLabel()
+	if type(data.slot1WeaponName) == "string" then
+		cfg.slot1Weapon = data.slot1WeaponName
+		if data.slot1WeaponName ~= "" then state.lockedSlot1 = data.slot1WeaponName end
+	end
+	if type(data.kerisX) == "number" and type(data.kerisY) == "number" then cfg.kerisPos = Vector2.new(data.kerisX, data.kerisY) end
+	if type(data.ultX) == "number" and type(data.ultY) == "number" then cfg.ultPos = Vector2.new(data.ultX, data.ultY) end
+	if type(data.autoUltEnabled) == "boolean" then cfg.autoUlt = data.autoUltEnabled end
+	if type(data.ultCooldown) == "number" then cfg.ultCooldown = math.max(0.2, data.ultCooldown) end
+	if type(data.ultKeyName) == "string" and Enum.KeyCode[data.ultKeyName] then cfg.ultKey = Enum.KeyCode[data.ultKeyName] end
+	if type(data.autoDodgeEnabled) == "boolean" then cfg.autoDodge = data.autoDodgeEnabled end
+	if type(data.dodgeKeyName) == "string" and Enum.KeyCode[data.dodgeKeyName] then cfg.dodgeKey = Enum.KeyCode[data.dodgeKeyName] end
+	if type(data.expandHitboxEnabled) == "boolean" then cfg.expandHitbox = data.expandHitboxEnabled end
+	if type(data.hitboxExpandX) == "number" and type(data.hitboxExpandY) == "number" and type(data.hitboxExpandZ) == "number" then
+		cfg.hitboxSize = Vector3.new(math.clamp(data.hitboxExpandX, 4, 40), math.clamp(data.hitboxExpandY, 4, 40), math.clamp(data.hitboxExpandZ, 4, 40))
+	end
+	if type(data.fpsBoostEnabled) == "boolean" then app.applyFpsBoost(data.fpsBoostEnabled) end
+end
+
+local function persistConfigsToStorage()
+	local ok, encoded = pcall(function() return HttpService:JSONEncode(collections.configsStore) end)
+	if not ok or not encoded then return false end
+	pcall(function() player:SetAttribute("ButoAutoConfigs", encoded) end)
+	if typeof(writefile) == "function" then pcall(function() writefile(cfg.configFile, encoded) end) end
+	return true
+end
+
+local function loadConfigsFromStorage()
+	local raw = nil
+	if typeof(isfile) == "function" and typeof(readfile) == "function" then
+		local okF, exists = pcall(isfile, cfg.configFile)
+		if okF and exists then
+			local okR, content = pcall(readfile, cfg.configFile)
+			if okR and type(content) == "string" and content ~= "" then raw = content end
+		end
+	end
+	if not raw then
+		local attrVal = player:GetAttribute("ButoAutoConfigs")
+		if type(attrVal) == "string" and attrVal ~= "" then raw = attrVal end
+	end
+	if raw then
+		local okD, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
+		if okD and type(decoded) == "table" and type(decoded.items) == "table" then
+			collections.configsStore.activeName, collections.configsStore.items = type(decoded.activeName) == "string" and decoded.activeName or "Default", decoded.items
+		end
+	end
+	if not collections.configsStore.items["Default"] then collections.configsStore.items["Default"] = buildCurrentConfigData(); persistConfigsToStorage() end
+	local targetName = collections.configsStore.items[collections.configsStore.activeName] and collections.configsStore.activeName or "Default"
+	state.selectedConfig, ui.configNameBox.Text = targetName, targetName
+	applyConfigData(collections.configsStore.items[targetName])
+end
+
+app.refreshConfigListUI = function()
+	if state.closed then return end
+	for _, conn in ipairs(collections.configListConnections) do pcall(function() conn:Disconnect() end) end
+	table.clear(collections.configListConnections)
+	for _, child in ipairs(ui.configScroll:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
+	local names, rowH = {}, 16
+	for name in pairs(collections.configsStore.items) do table.insert(names, name) end
+	table.sort(names)
+	for idx, cfgName in ipairs(names) do
+		local row, loadBtn = Instance.new("Frame"), Instance.new("TextButton")
+		row.Size, row.BackgroundColor3, row.BorderSizePixel, row.LayoutOrder, row.ZIndex, row.Parent =
+			UDim2.new(1, -3, 0, rowH), (cfgName == state.selectedConfig) and Color3.fromRGB(45, 115, 75) or Color3.fromRGB(36, 36, 48), 0, idx, 15, ui.configScroll
+		addCorner(row, 3)
+		loadBtn.Size, loadBtn.Position, loadBtn.BackgroundTransparency, loadBtn.TextColor3, loadBtn.TextXAlignment, loadBtn.TextTruncate, loadBtn.Font, loadBtn.TextSize, loadBtn.Text, loadBtn.Active, loadBtn.ZIndex, loadBtn.Parent =
+			UDim2.new(1, -4, 1, 0), UDim2.new(0, 2, 0, 0), 1, Color3.fromRGB(255, 255, 255), Enum.TextXAlignment.Left, Enum.TextTruncate.AtEnd, Enum.Font.SourceSans, TXT_SZ, cfgName, true, 16, row
+		bindClick(loadBtn, function()
+			state.selectedConfig, ui.configNameBox.Text, collections.configsStore.activeName = cfgName, cfgName, cfgName
+			applyConfigData(collections.configsStore.items[cfgName]); app.refreshConfigListUI(); persistConfigsToStorage()
+			setStatusText("Config dimuat: " .. cfgName)
+		end)
+	end
+	ui.configScroll.CanvasSize = UDim2.new(0, 0, 0, #names * (rowH + 2))
+end
+
+-- Character, Anti-Fling, Weapon, Dodge & Ult
+local function setCharacterCollisionForFarm(char, disableCollide)
+	if not char then return end
+	if disableCollide then
+		if state.collisionDisabledActive then return end
+		state.collisionDisabledActive = true
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+				if collections.savedCharCollide[part] == nil then collections.savedCharCollide[part] = part.CanCollide end
+				part.CanCollide = false
+			end
+		end
+	else
+		state.collisionDisabledActive = false
+		for part, origCollide in pairs(collections.savedCharCollide) do
+			if part and part.Parent and part:IsA("BasePart") then part.CanCollide = origCollide end
+			collections.savedCharCollide[part] = nil
+		end
+	end
+end
+
+local function handleSpawnOriginRules(hrp, hum)
+	if state.closed or not state.running or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then return false end
+	if not isNearSpawnOrigin(hrp) then state.spawnResetDoneForVisit = false; return false end
+	local now = os.clock()
+	if (now - routeState.lastSpawnResumeClock) < SPAWN_RESUME_COOLDOWN then return true end
+	routeState.lastSpawnResumeClock = now
+	resetStateOnReturnToSpawn()
+	state.spawnResetDoneForVisit = true
+	if state.mode == "dungeon hijau" then
+		local resumeIdx = math.clamp(routeState.savedIndex or routeState.lastVisitedIndex or routeState.index or 1, 1, #DUNGEON_WAYPOINTS)
+		routeState.index, routeState.savedIndex, routeState.lastVisitedIndex, routeState.clearedAt = resumeIdx, resumeIdx, resumeIdx, nil
+		local resumePos = DUNGEON_WAYPOINTS[resumeIdx]
+		if resumePos then
+			hrp.Anchored = false
+			hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+			hrp.CFrame = CFrame.new(resumePos + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0))
+			hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+			setStatusText(string.format("Kembali ke spawn -> Resume Titik %d/%d (%.1f, %.1f, %.1f)", resumeIdx, #DUNGEON_WAYPOINTS, resumePos.X, resumePos.Y, resumePos.Z))
+			return true
+		end
+	end
+	setStatusText("Di titik spawn -> Status direset.")
+	return false
+end
+
+local function stabilizeCharacterAntiFling(hrp, hum)
+	if state.closed or not cfg.antiFling or not hrp then return end
+	if hrp.AssemblyLinearVelocity.Magnitude > cfg.maxLinearVel then hrp.AssemblyLinearVelocity = hrp.AssemblyLinearVelocity.Unit * cfg.maxLinearVel end
+	if hrp.AssemblyAngularVelocity.Magnitude > cfg.maxAngularVel then hrp.AssemblyAngularVelocity = hrp.AssemblyAngularVelocity.Unit * cfg.maxAngularVel end
+	if hum and hum:GetState() == Enum.HumanoidStateType.FallingDown then hum:ChangeState(Enum.HumanoidStateType.Running) end
+end
+
+local function isBowOrArrowTool(tool)
+	if not tool or not tool:IsA("Tool") then return false end
+	local n = tool.Name:lower()
+	return string.find(n, "bow", 1, true) or string.find(n, "panah", 1, true) or string.find(n, "arrow", 1, true) or string.find(n, "busur", 1, true)
+end
+
+local function setActiveWeaponChoice(tool)
+	if tool and tool:IsA("Tool") and not isBowOrArrowTool(tool) then state.lockedSlot1, cfg.slot1Weapon = tool.Name, tool.Name end
+end
+
+local function lockSlotOneWeapon(char, hum)
+	if not char or not hum then return nil end
+	local bp = player:FindFirstChild("Backpack")
+	for _, item in ipairs(char:GetChildren()) do
+		if item:IsA("Tool") and isBowOrArrowTool(item) and bp then item.Parent = bp end
+	end
+	local currentTool = char:FindFirstChildOfClass("Tool")
+	if currentTool and not isBowOrArrowTool(currentTool) and state.lockedSlot1 and currentTool.Name ~= state.lockedSlot1 then
+		setActiveWeaponChoice(currentTool); return currentTool
+	end
+	local allTools = {}
+	for _, item in ipairs(char:GetChildren()) do if item:IsA("Tool") and not isBowOrArrowTool(item) then table.insert(allTools, item) end end
+	if bp then
+		for _, item in ipairs(bp:GetChildren()) do if item:IsA("Tool") and not isBowOrArrowTool(item) then table.insert(allTools, item) end end
+	end
+	local targetTool = nil
+	if state.lockedSlot1 and state.lockedSlot1 ~= "" then
+		for _, t in ipairs(allTools) do if t.Name == state.lockedSlot1 then targetTool = t; break end end
+	end
+	if not targetTool and cfg.slot1Weapon ~= "" then
+		for _, t in ipairs(allTools) do if string.find(t.Name:lower(), cfg.slot1Weapon:lower(), 1, true) then targetTool = t; break end end
+	end
+	targetTool = targetTool or allTools[1]
+	if targetTool then
+		setActiveWeaponChoice(targetTool)
+		if currentTool ~= targetTool then
+			if currentTool and bp then currentTool.Parent = bp end
+			hum:EquipTool(targetTool)
+			if VIM and (os.clock() - state.lastSlotKey) > 0.45 then
+				state.lastSlotKey = os.clock()
+				pcall(function() VIM:SendKeyEvent(true, Enum.KeyCode.One, false, game); task.wait(0.03); VIM:SendKeyEvent(false, Enum.KeyCode.One, false, game) end)
+			end
+		end
+		return char:FindFirstChildOfClass("Tool") or targetTool
+	end
+	return currentTool
+end
+
+local function triggerAutoDodge(hrp, hum)
+	if state.closed or not cfg.autoDodge or not hrp or not hum or (os.clock() - state.lastDodge) < cfg.dodgeCooldown then return false end
+	local curHp = hum.Health
+	local hit = (state.lastHealth ~= nil and curHp < state.lastHealth)
+		or (state.activePart and state.activePart.Parent and (state.activePart.Position - hrp.Position).Magnitude <= 13
+			and state.activePart.CFrame.LookVector:Dot((hrp.Position - state.activePart.Position).Unit) > 0.65)
+	state.lastHealth = curHp
+	if not hit then return false end
+	state.lastDodge = os.clock()
+	if VIM and cfg.dodgeKey then
+		pcall(function() VIM:SendKeyEvent(true, cfg.dodgeKey, false, game); task.wait(0.03); VIM:SendKeyEvent(false, cfg.dodgeKey, false, game) end)
+	end
+	return true
+end
+
+local function triggerUltimateIfReady()
+	if state.mode ~= "tengah" or state.closed or not cfg.autoUlt or (os.clock() - state.lastUlt) < cfg.ultCooldown then return false end
+	state.lastUlt = os.clock()
+	local fired = pressKeyCode(cfg.ultKey or Enum.KeyCode.R)
+	if not (state.cachedUltRemote and state.cachedUltRemote.Parent) then
+		state.cachedUltRemote = nil
+		for _, root in ipairs({ ReplicatedStorage, player.Character, player:FindFirstChild("Backpack") }) do
+			if root then
+				for _, desc in ipairs(root:GetDescendants()) do
+					if desc:IsA("RemoteEvent") and (string.find(desc.Name:lower(), "ult", 1, true) or string.find(desc.Name:lower(), "ultimate", 1, true) or string.find(desc.Name:lower(), "skill3", 1, true) or string.find(desc.Name:lower(), "skill_3", 1, true)) then
+						state.cachedUltRemote = desc; break
+					end
+				end
+			end
+			if state.cachedUltRemote then break end
+		end
+	end
+	if state.cachedUltRemote then pcall(function() state.cachedUltRemote:FireServer() end); fired = true end
+	return fired
+end
+
+local function restoreExpandedHitboxes()
+	state.lastExpandedModel = nil
+	for part, origSize in pairs(collections.expandedPartsCache) do
+		if part and part.Parent and part:IsA("BasePart") and typeof(origSize) == "Vector3" then part.Size, part.Transparency = origSize, 1 end
+		collections.expandedPartsCache[part] = nil
+	end
+end
+
+local function applyEnemyHitboxExpansion(targetModel)
+	if state.closed or not cfg.expandHitbox or not targetModel or not targetModel.Parent then return end
+	local hrp = targetModel:FindFirstChild("HumanoidRootPart") or targetModel:FindFirstChild("HumanoidRootPart", true)
+	if not hrp or not hrp:IsA("BasePart") or (state.lastExpandedModel == targetModel and collections.expandedPartsCache[hrp] ~= nil) then return end
+	if collections.expandedPartsCache[hrp] == nil then collections.expandedPartsCache[hrp] = hrp.Size end
+	hrp.Size, hrp.CanCollide, hrp.Transparency, state.lastExpandedModel = cfg.hitboxSize, false, 1, targetModel
+end
+
+-- Enemy Discovery & Height
+local function isKumbakarnaModel(m) return m and m.Parent and string.find(m.Name:lower(), "kumbakarna", 1, true) ~= nil end
+local function isIndrajitModel(m) return m and m.Parent and string.find(m.Name:lower(), "indrajit", 1, true) ~= nil end
+local function isBathariDurgaModel(m)
+	if not m or not m.Parent then return false end
+	local n = m.Name:lower()
+	return string.find(n, "bathari durga", 1, true) ~= nil or string.find(n, "batharidurga", 1, true) ~= nil or string.find(n, "bathari_durga", 1, true) ~= nil or string.find(n, "durga", 1, true) ~= nil
+end
+
+local function updateHeightForTarget(targetModel)
+	local normalH = math.clamp(tonumber(cfg.savedHeight) or cfg.defaultHeight, 1, 24)
+	cfg.savedHeight = normalH
+	local overrideH = nil
+	if targetModel and targetModel.Parent then
+		local hum = targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true)
+		if hum and hum.Health > 0 then
+			local n = targetModel.Name:lower()
+			if string.find(n, "bogadenta", 1, true) or string.find(n, "prabu", 1, true) then overrideH = cfg.bogadentaHeight
+			elseif string.find(n, "penyihir", 1, true) or string.find(n, "witch", 1, true) then overrideH = cfg.penyihirHeight
+			elseif isKumbakarnaModel(targetModel) then overrideH = cfg.kumbakarnaHeight
+			elseif isIndrajitModel(targetModel) then overrideH = cfg.indrajitHeight end
+		end
+	end
+	if overrideH then
+		cfg.dynamicHeight = true
+		if cfg.height ~= overrideH then cfg.height = overrideH; syncHeightLabel() end
+	elseif cfg.dynamicHeight or cfg.height ~= normalH then
+		cfg.dynamicHeight, cfg.height = false, normalH; syncHeightLabel()
+	end
+end
+
+local function isExcludedTarget(model, hum)
+	if not model then return true end
+	local n = model.Name:lower()
+	return hasKeyword(n, KEYWORDS.excluded) or n == "rig" or string.sub(n, 1, 4) == "rig_" or string.sub(n, -4) == "_rig"
+		or model:GetAttribute("IsAnimRig") == true or model:GetAttribute("AnimRig") == true or model:GetAttribute("IsDummy") == true
+		or (hum and (hum:GetAttribute("IsAnimRig") == true or hum:GetAttribute("AnimRig") == true or hum:GetAttribute("IsDummy") == true))
+end
+
+local function getTargetRoot(model)
+	if not model then return nil end
+	local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("HumanoidRootPart", true)
+	if hrp and hrp:IsA("BasePart") then return hrp end
+	if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") then return model.PrimaryPart end
+	for _, partName in ipairs({ "UpperTorso", "Torso", "Head" }) do
+		local p = model:FindFirstChild(partName) or model:FindFirstChild(partName, true)
+		if p and p:IsA("BasePart") then return p end
+	end
+	return model:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function findEnemyModelAncestor(inst)
+	local cur = inst and inst.Parent
+	while cur and cur ~= Workspace do
+		if cur:IsA("Model") and cur ~= player.Character and not Players:GetPlayerFromCharacter(cur) then return cur end
+		cur = cur.Parent
+	end
+	return nil
+end
+
+local function scanWorkspaceForEnemies()
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("Humanoid") and desc.Health > 0 then
+			local m = (desc.Parent and desc.Parent:IsA("Model")) and desc.Parent or findEnemyModelAncestor(desc)
+			if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcludedTarget(m, desc) then
+				collections.trackedHumanoids[m] = desc
+			end
+		end
+	end
+end
+
+local function refreshEnemyCache(force)
+	local now = os.clock()
+	if not force and (now - state.lastEnemyCache) < 0.35 and #collections.cachedEnemyEntries > 0 then return collections.cachedEnemyEntries end
+	state.lastEnemyCache = now
+	if state.running and (force or (now - state.lastFallbackScan) >= (cfg.fallbackScanInterval or 3.0)) then
+		state.lastFallbackScan = now; scanWorkspaceForEnemies()
+	end
+	local list = {}
+	for obj, hum in pairs(collections.trackedHumanoids) do
+		if not obj or not obj.Parent or not hum or not hum.Parent or hum.Health <= 0 or obj == player.Character or isExcludedTarget(obj, hum) then
+			collections.trackedHumanoids[obj] = nil
+		else
+			local root = getTargetRoot(obj)
+			if root then
+				local nLow = obj.Name:lower()
+				local isDurga = isBathariDurgaModel(obj)
+				if isDurga and hum.Health > 0 then state.bathariDurgaDefeated = false end
+				table.insert(list, {
+					model = obj, hum = hum, root = root,
+					isKumbakarna = isKumbakarnaModel(obj), isIndrajit = isIndrajitModel(obj),
+					isSrigala = string.find(nLow, "srigala kresna", 1, true) ~= nil or string.find(nLow, "serigala kresna", 1, true) ~= nil
+						or string.find(nLow, "srigala seta", 1, true) ~= nil or string.find(nLow, "serigala seta", 1, true) ~= nil,
+					isDurga = isDurga,
+				})
+			end
+		end
+	end
+	collections.cachedEnemyEntries = list
+	return list
+end
+
+app.collectAllAliveEnemyLocations = function()
+	local now = os.clock()
+	if (now - state.lastAliveLocCacheClock) < 0.5 and #state.cachedAliveLocs > 0 then return state.cachedAliveLocs end
+	state.lastAliveLocCacheClock = now
+	local list, seen = {}, {}
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("Humanoid") and desc.Health > 0 then
+			local m = desc.Parent and desc.Parent:IsA("Model") and desc.Parent or desc:FindFirstAncestorOfClass("Model")
+			if m and not seen[m] and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcludedTarget(m, desc) then
+				local root = getTargetRoot(m)
+				if root and root.Parent then
+					seen[m], collections.trackedHumanoids[m] = true, desc
+					table.insert(list, { model = m, hum = desc, root = root, pos = root.Position, name = m.Name })
+				end
+			end
+		end
+	end
+	state.cachedAliveLocs = list
+	return list
+end
+
+local function teleportToLocation(hrp, targetPos)
+	if state.closed or not hrp or not hrp.Parent or typeof(targetPos) ~= "Vector3" then return end
+	hrp.Anchored = false
+	hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+	hrp.CFrame = CFrame.lookAt(targetPos + Vector3.new(0, tonumber(cfg.height) or 9, 0), targetPos)
+	hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+end
+
+local function findNearestEnemyAround(centerPos, radius, forceRefresh)
+	if not centerPos then return nil, math.huge, nil end
+	local bestModel, bestDist, bestRoot = nil, (radius or WAYPOINT_SCAN_RADIUS), nil
+	for _, entry in ipairs(refreshEnemyCache(forceRefresh == true)) do
+		if entry.model and entry.model.Parent and entry.root and entry.root.Parent and entry.hum and entry.hum.Health > 0 then
+			local d = (entry.root.Position - centerPos).Magnitude
+			if d <= bestDist then bestDist, bestModel, bestRoot = d, entry.model, entry.root end
+		end
+	end
+	return bestModel, bestDist, bestRoot
+end
+
+-- Navigation & Farm Loop
+local function stepDungeonWaypointRoute(hrp, tool, dodged)
+	local totalWp = #DUNGEON_WAYPOINTS
+	if routeState.index < 1 or routeState.index > totalWp then resetDungeonRoute(routeState.savedIndex or 1, false) end
+	local wpPos = DUNGEON_WAYPOINTS[routeState.index]
+	if not wpPos then return end
+
+	routeState.lastVisitedIndex, routeState.savedIndex = routeState.index, routeState.index
+
+	local enemyModel, enemyRoot, enemyHum = nil, nil, nil
+	if state.activeModel and state.activeModel.Parent and not isExcludedTarget(state.activeModel) then
+		local curHum = state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)
+		local curRoot = getTargetRoot(state.activeModel)
+		if curHum and curHum.Health > 0 and curRoot and curRoot.Parent and (hrp.Position - curRoot.Position).Magnitude <= 650 then
+			enemyModel, enemyRoot, enemyHum = state.activeModel, curRoot, curHum
+		end
+	end
+
+	if not enemyModel then
+		local foundModel, _, foundRoot = findNearestEnemyAround(wpPos, WAYPOINT_SCAN_RADIUS, true)
+		local foundHum = foundModel and (foundModel:FindFirstChildOfClass("Humanoid") or foundModel:FindFirstChildWhichIsA("Humanoid", true))
+		if foundModel and foundRoot and foundHum and foundHum.Health > 0 then
+			enemyModel, enemyRoot, enemyHum = foundModel, foundRoot, foundHum
+		end
+	end
+
+	if enemyModel and enemyRoot and enemyHum and enemyHum.Health > 0 then
+		routeState.clearedAt, routeState.zeroEnemyHoldStart = nil, nil
+		state.activeModel, state.activePart = enemyModel, enemyRoot
+		updateHeightForTarget(enemyModel); applyEnemyHitboxExpansion(enemyModel); teleportToLocation(hrp, enemyRoot.Position)
+		local enemyDist = (hrp.Position - enemyRoot.Position).Magnitude
+		setStatusText(string.format("[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s", routeState.index, totalWp, enemyModel.Name, enemyDist, tool and tool.Name or "None", cfg.height, dodged and " | DODGE" or ""))
+		if tool then pcall(function() tool:Activate() end) end
+		tapPos(cfg.kerisPos)
+		return
+	end
+
+	local zeroPaused, zeroMsg = checkZeroEnemyTeleportPause(string.format("Titik %d/%d", routeState.index, totalWp))
+	if zeroPaused then setStatusText(zeroMsg); return end
+
+	if (hrp.Position - wpPos).Magnitude > WAYPOINT_ARRIVE_DIST then
+		routeState.clearedAt = nil; teleportToLocation(hrp, wpPos)
+		setStatusText(string.format("TP Titik %d/%d (%.0f, %.0f, %.0f)", routeState.index, totalWp, wpPos.X, wpPos.Y, wpPos.Z))
+		return
+	end
+
+	state.activeModel, state.activePart = nil, nil
+	updateHeightForTarget(nil); restoreExpandedHitboxes()
+	local now = os.clock()
+	routeState.clearedAt = routeState.clearedAt or now
+	local waited = now - routeState.clearedAt
+	if waited < WAYPOINT_CLEAR_DELAY then
+		setStatusText(string.format("Titik %d/%d bersih -> Lanjut dalam %.1fd", routeState.index, totalWp, math.max(0.1, WAYPOINT_CLEAR_DELAY - waited)))
+		return
+	end
+
+	routeState.clearedAt = nil
+	if routeState.index < totalWp then
+		routeState.index += 1
+		routeState.lastVisitedIndex, routeState.savedIndex = routeState.index, routeState.index
+		teleportToLocation(hrp, DUNGEON_WAYPOINTS[routeState.index])
+		setStatusText(string.format("Lanjut ke Titik %d/%d", routeState.index, totalWp))
+	else
+		resetDungeonRoute(1, true); teleportToLocation(hrp, DUNGEON_WAYPOINTS[1])
+		setStatusText(string.format("Rute %d/%d selesai -> Ulang dari Titik 1/%d", totalWp, totalWp, totalWp))
+	end
+end
+
+local function resetFarmRuntimeStates()
+	state.activeModel, state.activePart, state.lastExpandedModel, state.lastHealth = nil, nil, nil, nil
+	routeState.zeroEnemyHoldStart = nil
+	local _, hrp = getMyChar()
+	if hrp and hrp.Parent then hrp.Anchored = false end
+	if isNearSpawnOrigin(hrp) or (not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON") then
+		resetStateOnReturnToSpawn()
+	end
+	state.lastEnemyCache, state.lastFallbackScan, state.lastAliveLocCacheClock = 0, 0, 0
+	updateHeightForTarget(nil)
+end
+
+local function clearFarmActiveState()
+	state.activeModel, state.activePart, state.lastHealth = nil, nil, nil
+	routeState.zeroEnemyHoldStart = nil
+	local char, hrp = getMyChar()
+	if hrp and hrp.Parent then hrp.Anchored = false end
+	updateHeightForTarget(nil); setCharacterCollisionForFarm(char, false); restoreExpandedHitboxes()
+end
+
+-- Batch Scan & Farm Step
+local scanBatchState = { locked = false, queue = {}, currentModel = nil }
+
+function scanBatchState.isValid(entry, myPos)
+	return entry and entry.model and entry.model.Parent and entry.hum and entry.hum.Parent and entry.hum.Health > 0
+		and entry.root and entry.root.Parent and (not myPos or (myPos - entry.root.Position).Magnitude <= cfg.enemyDetectRadius)
+end
+
+function scanBatchState.reset()
+	scanBatchState.locked, scanBatchState.currentModel = false, nil
+	table.clear(scanBatchState.queue)
+end
+
+function scanBatchState.prune(myPos)
+	local alive, still = {}, false
+	for _, entry in ipairs(scanBatchState.queue) do
+		if scanBatchState.isValid(entry, myPos) then
+			table.insert(alive, entry)
+			if entry.model == scanBatchState.currentModel then still = true end
+		end
+	end
+	scanBatchState.queue = alive
+	if not still then scanBatchState.currentModel = nil end
+	if #scanBatchState.queue == 0 then scanBatchState.locked, scanBatchState.currentModel = false, nil end
+end
+
+function scanBatchState.step(char, hrp, hum)
+	if not char or not hrp or not hum or hum.Health <= 0 then
+		scanBatchState.reset(); clearFarmActiveState(); setStatusText("Waiting character..."); return
+	end
+	setCharacterCollisionForFarm(char, true); stabilizeCharacterAntiFling(hrp, hum)
+	if handleSpawnOriginRules(hrp, hum) then return end
+	if state.lastHealth == nil then state.lastHealth = hum.Health end
+	local dodged = triggerAutoDodge(hrp, hum)
+	local tool = lockSlotOneWeapon(char, hum)
+
+	if state.mode == "dungeon hijau" then stepDungeonWaypointRoute(hrp, tool, dodged); return end
+
+	local myPos = hrp.Position
+	scanBatchState.prune(myPos)
+	if not scanBatchState.locked and #scanBatchState.queue == 0 then
+		local cand = {}
+		for _, e in ipairs(refreshEnemyCache(true)) do
+			if scanBatchState.isValid(e, myPos) then
+				table.insert(cand, { model = e.model, hum = e.hum, root = e.root, dist = (myPos - e.root.Position).Magnitude, isKumbakarna = e.isKumbakarna, isIndrajit = e.isIndrajit, isSrigala = e.isSrigala, isDurga = e.isDurga })
+			end
+		end
+		table.sort(cand, function(a, b)
+			if a.isDurga ~= b.isDurga then return a.isDurga end
+			if cfg.prioKumbakarna and a.isKumbakarna ~= b.isKumbakarna then return a.isKumbakarna end
+			if cfg.prioIndrajit and a.isIndrajit ~= b.isIndrajit then return a.isIndrajit end
+			if cfg.prioSrigala and a.isSrigala ~= b.isSrigala then return a.isSrigala end
+			return a.dist < b.dist
+		end)
+		scanBatchState.queue, scanBatchState.locked = cand, (#cand > 0)
+		scanBatchState.currentModel = cand[1] and cand[1].model or nil
+	end
+
+	local chosen = scanBatchState.queue[1]
+	if chosen and chosen.hum and chosen.hum.Health > 0 then
+		scanBatchState.currentModel, routeState.zeroEnemyHoldStart = chosen.model, nil
+		state.activeModel, state.activePart = chosen.model, chosen.root
+		updateHeightForTarget(chosen.model); applyEnemyHitboxExpansion(chosen.model); teleportToLocation(hrp, chosen.root.Position)
+		local ultFired = triggerUltimateIfReady()
+		setStatusText(string.format("[SCAN STOP | Sisa:%d] %s (%.0fm)\nTool: %s | Atas: %d%s%s", #scanBatchState.queue, chosen.model.Name, (myPos - chosen.root.Position).Magnitude, tool and tool.Name or "None", cfg.height, ultFired and " | ULT:R" or "", dodged and " | DODGE" or ""))
+		if tool then pcall(function() tool:Activate() end) end
+		tapPos(cfg.kerisPos)
+	else
+		scanBatchState.prune(myPos); state.activeModel, state.activePart = nil, nil
+		updateHeightForTarget(nil); restoreExpandedHitboxes(); triggerUltimateIfReady()
+		local zeroPaused, zeroMsg = checkZeroEnemyTeleportPause("Mode Tengah")
+		if zeroPaused then setStatusText(zeroMsg); return end
+		if not scanBatchState.locked and #scanBatchState.queue == 0 then setStatusText("Musuh batch habis -> Scan ulang...") end
+		setStatusText(string.format("Cari Kumbakarna/Indrajit (Tengah)%s", dodged and " | DODGE" or ""))
+	end
+end
+
+-- Events & UI Bindings
+local function hookCharacterLifecycle(newChar)
+	for _, conn in ipairs(collections.charConnections) do pcall(function() conn:Disconnect() end) end
+	table.clear(collections.charConnections)
+	if not newChar then return end
+	table.insert(collections.charConnections, newChar.ChildAdded:Connect(function(child)
+		if state.closed or not child:IsA("Tool") then return end
+		if isBowOrArrowTool(child) and state.running then
+			task.defer(function()
+				local bp = player:FindFirstChild("Backpack")
+				if not state.closed and state.running and child.Parent == newChar and bp then child.Parent = bp end
+				local hum = newChar:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then lockSlotOneWeapon(newChar, hum) end
+			end)
+		else
+			setActiveWeaponChoice(child)
+		end
+	end))
+end
+
+local function switchMenuMode(newMode)
+	if state.closed or state.mode == newMode then return end
+	state.mode, routeState.clearedAt, routeState.zeroEnemyHoldStart = newMode, nil, nil
+	scanBatchState.reset(); syncMenuTabsUI()
+	local _, hrp = getMyChar()
+	if hrp and hrp.Parent then hrp.Anchored = false end
+	if isNearSpawnOrigin(hrp) or (not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON") then
+		resetStateOnReturnToSpawn()
+	end
+	setStatusText(state.running and ("Pindah ke menu: " .. newMode) or "Status: Idle")
+end
+
+bindClick(ui.menuDungeonHijauBtn, function() switchMenuMode("dungeon hijau") end)
+bindClick(ui.menuTengahBtn, function() switchMenuMode("tengah") end)
+
+bindClick(ui.miniBtn, function()
+	if state.closed then return end
+	state.minimizedMode, ui.frame.Visible = true, false
+	ui.restoreBtn.AnchorPoint, ui.restoreBtn.Position, ui.restoreBtn.Visible = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), true
+	app.renderStatusPanel(); app.refreshHistoryMenuUI(); positionMinimizedStatusAndHistory()
+	ui.miniStatusFrame.Visible, ui.historyFrame.Visible = true, true
+end)
+
+bindClick(ui.restoreBtn, function()
+	if state.closed then return end
+	state.minimizedMode, ui.restoreBtn.Visible, ui.miniStatusFrame.Visible, ui.historyFrame.Visible = false, false, false, false
+	app.syncMainMenuHeight(); centerMainMenu(); ui.frame.Visible = true
+end)
+
+bindClick(ui.closeBtn, function()
+	if state.closed then return end
+	updateFarmDurationTracker(); scanBatchState.reset()
+	state.closed, state.running, state.activeModel, state.activePart, state.minimizedMode = true, false, nil, nil, false
+	setCharacterCollisionForFarm(player.Character, false); restoreExpandedHitboxes()
+	if state.fpsEnabled then app.applyFpsBoost(false) end
+	for _, list in ipairs({ collections.charConnections, collections.configListConnections, collections.connections }) do
+		for _, conn in ipairs(list) do pcall(function() conn:Disconnect() end) end
+		table.clear(list)
+	end
+	pcall(function() ui.gui:Destroy() end)
+end)
+
+bindClick(ui.historyBtn, function()
+	if state.closed then return end
+	ui.historyFrame.Visible = not ui.historyFrame.Visible
+	if ui.historyFrame.Visible then
+		if state.minimizedMode then
+			positionMinimizedStatusAndHistory()
+		else
+			local mainPos, mainSize = ui.frame.AbsolutePosition, ui.frame.AbsoluteSize
+			local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
+			local x = mainPos.X + mainSize.X + 8
+			if x + PANEL_W > vp.X - 4 then x = math.max(4, mainPos.X - PANEL_W - 8) end
+			ui.historyFrame.Position = UDim2.fromOffset(math.floor(x), math.floor(mainPos.Y))
+		end
+		app.refreshHistoryMenuUI()
+	end
+end)
+
+bindClick(ui.histCloseBtn, function() ui.historyFrame.Visible = false end)
+bindClick(ui.fpsBoostBtn, function() if not state.closed then app.applyFpsBoost(not state.fpsEnabled); setStatusText(state.fpsEnabled and "FPS Boost Ekstrem: ON" or "FPS Boost Ekstrem: OFF") end end)
+bindClick(ui.hMinus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) - 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
+bindClick(ui.hPlus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) + 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
+
+bindClick(ui.saveCfgBtn, function()
+	if state.closed then return end
+	local name = ui.configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
+	if name == "" then setStatusText("Nama config tidak boleh kosong."); return end
+	collections.configsStore.items[name], collections.configsStore.activeName, state.selectedConfig = buildCurrentConfigData(), name, name
+	persistConfigsToStorage(); app.refreshConfigListUI(); setStatusText("Config disimpan: " .. name)
+end)
+
+bindClick(ui.editCfgBtn, function()
+	if state.closed then return end
+	local newName = ui.configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
+	if newName == "" then setStatusText("Isi nama config untuk di-edit."); return end
+	if state.selectedConfig and collections.configsStore.items[state.selectedConfig] and state.selectedConfig ~= newName then collections.configsStore.items[state.selectedConfig] = nil end
+	collections.configsStore.items[newName], collections.configsStore.activeName, state.selectedConfig = buildCurrentConfigData(), newName, newName
+	persistConfigsToStorage(); app.refreshConfigListUI(); setStatusText("Config di-edit: " .. newName)
+end)
+
+bindClick(ui.delCfgBtn, function()
+	if state.closed then return end
+	local targetName = ui.configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
+	if targetName == "" then targetName = state.selectedConfig end
+	if not targetName or not collections.configsStore.items[targetName] then setStatusText("Config tidak ditemukan."); return end
+	collections.configsStore.items[targetName] = nil
+	local rem = {}
+	for k in pairs(collections.configsStore.items) do table.insert(rem, k) end
+	table.sort(rem)
+	if #rem > 0 then
+		state.selectedConfig, collections.configsStore.activeName, ui.configNameBox.Text = rem[1], rem[1], rem[1]
+		applyConfigData(collections.configsStore.items[rem[1]])
+	else
+		state.selectedConfig, collections.configsStore.activeName, ui.configNameBox.Text, collections.configsStore.items["Default"] = "Default", "Default", "Default", buildCurrentConfigData()
+	end
+	persistConfigsToStorage(); app.refreshConfigListUI(); setStatusText("Config dihapus: " .. targetName)
+end)
+
+bindClick(ui.toggleBtn, function()
+	if state.closed then return end
+	state.running = not state.running
+	if state.running then
+		local resumeIdx = math.clamp(routeState.savedIndex or routeState.lastVisitedIndex or routeState.index or 1, 1, #DUNGEON_WAYPOINTS)
+		routeState.index, routeState.savedIndex, routeState.lastVisitedIndex, routeState.clearedAt, routeState.zeroEnemyHoldStart = resumeIdx, resumeIdx, resumeIdx, nil, nil
+		state.elapsed, state.lastTick = 0, os.clock()
+		scanBatchState.reset(); resetFarmRuntimeStates(); setCharacterCollisionForFarm(player.Character, true); scanWorkspaceForEnemies()
+		ui.toggleBtn.Text, ui.toggleBtn.BackgroundColor3 = "FARM: ON", Color3.fromRGB(45, 160, 75)
+		app.renderStatusPanel()
+		task.spawn(function()
+			while state.running and not state.closed do
+				local okTick, errTick = pcall(function()
+					local char, hrp, hum = getMyChar()
+					if char and hrp and hum then scanBatchState.step(char, hrp, hum)
+					else scanBatchState.reset(); clearFarmActiveState(); setStatusText("Waiting character...") end
+					app.renderStatusPanel()
+				end)
+				if not okTick then setStatusText("Loop recover: " .. tostring(errTick):sub(1, 32)) end
+				task.wait(0.35)
+			end
+			scanBatchState.reset(); updateFarmDurationTracker(); clearFarmActiveState(); setStatusText("Status: Idle")
+		end)
+	else
+		saveCurrentWaypointProgress(); scanBatchState.reset(); updateFarmDurationTracker()
+		ui.toggleBtn.Text, ui.toggleBtn.BackgroundColor3 = "FARM: OFF", Color3.fromRGB(175, 45, 45)
+		clearFarmActiveState()
+		setStatusText(string.format("Status: Idle (Save Titik %d/%d)", routeState.savedIndex, #DUNGEON_WAYPOINTS))
+	end
+end)
+
+if player.Character then hookCharacterLifecycle(player.Character) end
+
+table.insert(collections.connections, Workspace:GetAttributeChangedSignal("PvP"):Connect(function()
+	if not state.closed then logPvpStatusIfChanged(true) end
+end))
+
+table.insert(collections.connections, player.CharacterAdded:Connect(function(newChar)
+	state.collisionDisabledActive = false; table.clear(collections.savedCharCollide); scanBatchState.reset(); hookCharacterLifecycle(newChar)
+	task.spawn(function()
+		local hrp = newChar:WaitForChild("HumanoidRootPart", 10)
+		local hum = newChar:FindFirstChildOfClass("Humanoid") or newChar:WaitForChild("Humanoid", 10)
+		if hrp and not state.closed then resetFarmRuntimeStates(); if state.running and hum then handleSpawnOriginRules(hrp, hum) end end
+	end)
+	logPvpStatusIfChanged(true)
+end))
+
+table.insert(collections.connections, Workspace.DescendantAdded:Connect(function(desc)
+	if state.closed then return end
+	if desc:IsA("Humanoid") then
+		local m = (desc.Parent and desc.Parent:IsA("Model")) and desc.Parent or findEnemyModelAncestor(desc)
+		if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcludedTarget(m, desc) then collections.trackedHumanoids[m] = desc end
+	elseif desc:IsA("Model") and not Players:GetPlayerFromCharacter(desc) then
+		local hum = desc:FindFirstChildOfClass("Humanoid") or desc:FindFirstChildWhichIsA("Humanoid", true)
+		if hum and hum.Health > 0 and not isExcludedTarget(desc, hum) then collections.trackedHumanoids[desc] = hum end
+	end
+end))
+
+table.insert(collections.connections, RunService.Heartbeat:Connect(function()
+	if state.closed then return end
+	if state.running then updateFarmDurationTracker() end
+	logPvpStatusIfChanged(false)
+	local _, hrp, hum = getMyChar()
+	if not hrp or not hum then return end
+	if state.running then
+		setCharacterCollisionForFarm(player.Character, true); stabilizeCharacterAntiFling(hrp, hum)
+		if handleSpawnOriginRules(hrp, hum) then return end
+	end
+
+	local now = os.clock()
+	if (now - state.lastLocLog) >= 2.0 then
+		state.lastLocLog = now
+		local locName = getCurrentLocationName(hrp)
+		if locName and locName ~= state.lastLocName then
+			state.lastLocName = locName
+		end
+	end
+
+	if not state.running then return end
+	if (now - state.lastHbDodge) >= 0.25 then state.lastHbDodge = now; triggerAutoDodge(hrp, hum) end
+
+	if state.activeModel and state.activeModel.Parent and state.activePart and state.activePart.Parent then
+		local aHum = state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)
+		if aHum and aHum.Health > 0 then
+			updateHeightForTarget(state.activeModel)
+			teleportToLocation(hrp, state.activePart.Position)
+		else
+			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) and state.activeModel and hasKeyword(state.activeModel.Name:lower(), KEYWORDS.durgaArea) then
+				state.bathariDurgaDefeated = true
+			end
+			state.activeModel, state.activePart, state.lastEnemyCache = nil, nil, 0
+			updateHeightForTarget(nil)
+		end
+	else
+		state.activeModel, state.activePart = nil, nil
+		updateHeightForTarget(nil)
+		hrp.Anchored = false
+	end
+end))
+
+-- Console Log
+local function extractStageText(raw)
+	if type(raw) ~= "string" then return nil end
+	local clean = raw:gsub("^%s+", ""):gsub("%s+$", "")
+	if clean == "" or string.find(clean:lower(), "level", 1, true) then return nil end
+	for _, prefix in ipairs({ "Stage", "Tingkat", "Tahap", "Wave" }) do
+		local m = string.match(clean, "[" .. prefix:sub(1, 1):lower() .. prefix:sub(1, 1):upper() .. "]" .. prefix:sub(2) .. "%s*[:#%-]?%s*[%w%s%-]+")
+		if m then return m:gsub("%s+$", "") end
+	end
+	return nil
+end
+
+local function logPlayerCoordinate(force)
+	if state.closed then return end
+	local now = os.clock()
+	if not force and (now - state.logPosPrint) < 1.0 then return end
+	local _, hrp = getMyChar()
+	if not hrp then
+		if not state.logNoChar then state.logNoChar = true; pcall(function() print("[BUTO][POS] Menunggu karakter / HumanoidRootPart...") end) end
+		return
+	end
+	state.logNoChar = false
+	if not force and state.logPosLast and (hrp.Position - state.logPosLast).Magnitude < 2.0 then return end
+	state.logPosLast, state.logPosPrint = hrp.Position, now
+	pcall(function() print(string.format("[BUTO][POS] X: %.1f | Y: %.1f | Z: %.1f | Zona: %s | Waypoint: %d/%d", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tostring(getCurrentLocationName(hrp) or state.lastLocName or "-"), routeState.index, #DUNGEON_WAYPOINTS)) end)
+end
+
+local function detectStage()
+	local now = os.clock()
+	if (now - state.lastGuiStagePoll) < 1.0 and state.cachedGuiStage then return state.cachedGuiStage.stage, state.cachedGuiStage.src end
+	state.lastGuiStagePoll = now
+	for _, obj in ipairs({ Workspace, player, player.Character }) do
+		if obj and typeof(obj) == "Instance" then
+			for k, v in pairs(obj:GetAttributes()) do
+				local aLow, valStr = tostring(k):lower(), tostring(v)
+				if valStr ~= "" and not string.find(aLow, "level", 1, true) and (string.find(aLow, "stage", 1, true) or string.find(aLow, "tingkat", 1, true) or string.find(aLow, "tahap", 1, true) or string.find(aLow, "wave", 1, true) or string.find(aLow, "zone", 1, true) or string.find(aLow, "area", 1, true) or string.find(aLow, "location", 1, true)) then
+					local lbl = extractStageText(valStr) or ((string.find(aLow, "tingkat", 1, true) and "Tingkat " or string.find(aLow, "tahap", 1, true) and "Tahap " or string.find(aLow, "wave", 1, true) and "Wave " or "Stage ") .. valStr)
+					state.cachedGuiStage = { stage = lbl, src = "Attr:" .. obj.Name .. "." .. tostring(k) }
+					return state.cachedGuiStage.stage, state.cachedGuiStage.src
+				end
+			end
+		end
+	end
+	if playerGui then
+		for _, desc in ipairs(playerGui:GetDescendants()) do
+			if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible then
+				local parsed = extractStageText(desc.Text)
+				if parsed then state.cachedGuiStage = { stage = parsed, src = "GUI:" .. desc.Name }; return parsed, state.cachedGuiStage.src end
+			end
+		end
+	end
+	local lbl, src
+	if state.bathariDurgaDefeated then
+		lbl, src = "Tingkat Puncak (Gapura Bathari Durga)", "Zona:Durga"
+	elseif state.mode == "dungeon hijau" then
+		lbl, src = string.format("Stage Dungeon Hijau (Titik %d/%d)", routeState.index, #DUNGEON_WAYPOINTS), "Mode:DungeonHijau"
+	else
+		lbl, src = "Stage Area Tengah", "Mode:Tengah"
+	end
+
+	state.cachedGuiStage = { stage = lbl, src = src }
+	return lbl, src
+end
+
+local function logStage(force)
+	if state.closed then return end
+	local now = os.clock()
+	if not force and (now - state.logStagePoll) < 1.0 then return end
+	state.logStagePoll = now
+	local stageName, src = detectStage()
+	local sisaMusuh = getRemainingDungeonEnemiesFromGui()
+	local sig = tostring(stageName) .. "|" .. tostring(src) .. "|" .. tostring(sisaMusuh) .. "|" .. tostring(state.bathariDurgaDefeated)
+	if force or sig ~= state.logStageSig then
+		state.logStageSig = sig
+		pcall(function() print(string.format("[BUTO][STAGE] Posisi saat ini: %s%s (%s) | DurgaKalah:%s", tostring(stageName), sisaMusuh and (" | Sisa Musuh: " .. tostring(sisaMusuh)) or "", tostring(src), tostring(state.bathariDurgaDefeated))) end)
+	end
+end
+
+local function logScanStage1(force)
+	if state.closed then return end
+	local now = os.clock()
+	if not force and (now - state.logS1Print) < 2.0 then return end
+	local _, hrp = getMyChar()
+	local found = {}
+	for _, item in ipairs(app.collectAllAliveEnemyLocations()) do
+		table.insert(found, { name = item.name, hp = math.floor(item.hum.Health), loc = string.format("Pos(%.0f, %.0f, %.0f) | Parent:%s%s", item.pos.X, item.pos.Y, item.pos.Z, (item.model.Parent and item.model.Parent.Name) or "Workspace", hrp and string.format(" | Jarak: %.0f stud", (hrp.Position - item.pos).Magnitude) or "") })
+	end
+	state.logS1Print = now
+	local sig = tostring(state.mode) .. "|Count:" .. tostring(#found) .. (#found > 0 and ("|" .. found[1].name .. "|" .. found[1].loc) or "")
+	if force or sig ~= state.logS1Sig then
+		state.logS1Sig = sig
+		pcall(function()
+			print(string.format("[BUTO][SCAN STAGE 1] Ditemukan %d musuh hidup (Mode:%s)", #found, tostring(state.mode)))
+			for idx, entry in ipairs(found) do print(string.format("  #%d %s [HP:%d] -> %s", idx, entry.name, entry.hp, entry.loc)) end
+		end)
+	end
+end
+
+-- Init
+task.spawn(scanWorkspaceForEnemies)
+
+local function handleTrackedAttributeChanged()
+	if state.closed then return end
+	state.cachedGuiStage = nil
+	pcall(function() logStage(false) end)
+end
+
+xpcall(function()
+	syncMenuTabsUI(); loadConfigsFromStorage(); state.mode = "tengah"; syncMenuTabsUI()
+	app.refreshConfigListUI(); collapseAllSubMenus(); hookRewardListeners(); app.refreshHistoryMenuUI()
+	logPvpStatusIfChanged(true); app.renderStatusPanel(); app.syncMainMenuHeight(); centerMainMenu()
+	logPlayerCoordinate(true); logStage(true); logScanStage1(true)
+
+	pcall(function()
+		local connWs = Workspace.AttributeChanged:Connect(handleTrackedAttributeChanged)
+		local connPlr = player.AttributeChanged:Connect(handleTrackedAttributeChanged)
+		table.insert(collections.connections, connWs)
+		table.insert(collections.connections, connPlr)
+	end)
+
+	task.spawn(function()
+		while not state.closed do
+			logPlayerCoordinate(false); logStage(false); logScanStage1(false)
+			task.wait(1.0)
+		end
+	end)
+
+	print("[BUTO] Main Menu aktif (Waypoint Jembatan Terintegrasi + Rapi Local + Save/Resume Titik)")
+end, function(err)
+	warn("[BUTO] Init error: " .. tostring(err))
+end)
