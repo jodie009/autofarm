@@ -1780,7 +1780,7 @@ end
 
 --------------------------------------------------------------------------------
 -- FOKUS: SCAN -> STOP SCAN -> HABISI MUSUH -> SCAN ULANG
--- (Kecuali Bathari Durga & Prabu Bogadenta)
+-- (Kecuali Bathari Durga & Prabu Bogadenta | Hemat Local Register)
 --------------------------------------------------------------------------------
 local scanBatchState = {
 	locked = false,
@@ -1788,7 +1788,7 @@ local scanBatchState = {
 	currentModel = nil,
 }
 
-local function isBathariDurgaModel(model)
+function scanBatchState.isBathariDurgaModel(model)
 	if not model or not model.Parent then return false end
 	local n = model.Name:lower()
 	return string.find(n, "bathari durga", 1, true) ~= nil
@@ -1797,7 +1797,7 @@ local function isBathariDurgaModel(model)
 		or string.find(n, "durga", 1, true) ~= nil
 end
 
-local function isPrabuBogadentaModel(model)
+function scanBatchState.isPrabuBogadentaModel(model)
 	if not model or not model.Parent then return false end
 	local n = model.Name:lower()
 	return string.find(n, "prabu bogadenta", 1, true) ~= nil
@@ -1805,29 +1805,29 @@ local function isPrabuBogadentaModel(model)
 		or string.find(n, "prabu", 1, true) ~= nil
 end
 
-local function isExcludedBossTarget(model)
-	return isBathariDurgaModel(model) or isPrabuBogadentaModel(model)
+function scanBatchState.isExcludedBossTarget(model)
+	return scanBatchState.isBathariDurgaModel(model) or scanBatchState.isPrabuBogadentaModel(model)
 end
 
-local function isValidScannedEnemy(entry, myPos)
+function scanBatchState.isValidScannedEnemy(entry, myPos)
 	if not entry or not entry.model or not entry.model.Parent then return false end
-	if isExcludedBossTarget(entry.model) then return false end
+	if scanBatchState.isExcludedBossTarget(entry.model) then return false end
 	if not entry.hum or not entry.hum.Parent or entry.hum.Health <= 0 then return false end
 	if not entry.root or not entry.root.Parent then return false end
 	if myPos and ((myPos - entry.root.Position).Magnitude > cfg.enemyDetectRadius) then return false end
 	return true
 end
 
-local function resetEnemyScanBatch()
+function scanBatchState.reset()
 	scanBatchState.locked = false
 	scanBatchState.currentModel = nil
 	table.clear(scanBatchState.queue)
 end
 
-local function pruneScanQueue(myPos)
+function scanBatchState.pruneQueue(myPos)
 	local aliveQueue = {}
 	for _, entry in ipairs(scanBatchState.queue) do
-		if isValidScannedEnemy(entry, myPos) then
+		if scanBatchState.isValidScannedEnemy(entry, myPos) then
 			table.insert(aliveQueue, entry)
 		end
 	end
@@ -1846,19 +1846,18 @@ local function pruneScanQueue(myPos)
 		end
 	end
 
-	-- Jika semua musuh pada batch scan ini sudah habis, buka kunci agar bisa scan ulang
 	if #scanBatchState.queue == 0 then
 		scanBatchState.locked = false
 		scanBatchState.currentModel = nil
 	end
 end
 
-local function performEnemyScanBatch(myPos)
+function scanBatchState.performScan(myPos)
 	local rawList = refreshEnemyCache(true)
 	local candidates = {}
 
 	for _, entry in ipairs(rawList) do
-		if isValidScannedEnemy(entry, myPos) then
+		if scanBatchState.isValidScannedEnemy(entry, myPos) then
 			local dist = myPos and (myPos - entry.root.Position).Magnitude or 0
 			table.insert(candidates, {
 				model = entry.model,
@@ -1886,20 +1885,17 @@ local function performEnemyScanBatch(myPos)
 		table.insert(scanBatchState.queue, item)
 	end
 
-	-- Stop scan selama masih ada musuh yang terscan
 	scanBatchState.locked = (#scanBatchState.queue > 0)
 	scanBatchState.currentModel = scanBatchState.queue[1] and scanBatchState.queue[1].model or nil
 end
 
-local function getNextScannedTarget(myPos)
-	pruneScanQueue(myPos)
+function scanBatchState.getNextTarget(myPos)
+	scanBatchState.pruneQueue(myPos)
 
-	-- Jika belum terkunci dan antrean kosong -> lakukan SCAN
 	if not scanBatchState.locked and #scanBatchState.queue == 0 then
-		performEnemyScanBatch(myPos)
+		scanBatchState.performScan(myPos)
 	end
 
-	-- Selama antrean ada, scan dihentikan dan fokus habisi target aktif
 	if #scanBatchState.queue > 0 then
 		local chosen = scanBatchState.queue[1]
 		scanBatchState.currentModel = chosen.model
@@ -1910,9 +1906,9 @@ local function getNextScannedTarget(myPos)
 	return nil, math.huge, nil, nil, false
 end
 
-local function defeatScannedEnemiesStep(char, hrp, hum)
+function scanBatchState.step(char, hrp, hum)
 	if not char or not hrp or not hum or hum.Health <= 0 then
-		resetEnemyScanBatch()
+		scanBatchState.reset()
 		clearFarmActiveState()
 		setStatusText("Waiting character...")
 		return
@@ -1927,10 +1923,10 @@ local function defeatScannedEnemiesStep(char, hrp, hum)
 	local dodged = triggerAutoDodge(char, hrp, hum)
 	local tool = lockSlotOneWeapon(char, hum)
 
-	local targetModel, targetDist, targetPart, tpPos, scanPaused = getNextScannedTarget(hrp.Position)
+	local targetModel, targetDist, targetPart, tpPos, scanPaused = scanBatchState.getNextTarget(hrp.Position)
 	local targetHum = targetModel and (targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true))
 
-	if targetModel and targetPart and targetHum and targetHum.Health > 0 and not isExcludedBossTarget(targetModel) then
+	if targetModel and targetPart and targetHum and targetHum.Health > 0 and not scanBatchState.isExcludedBossTarget(targetModel) then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
 		state.activeModel, state.activePart = targetModel, targetPart
 		updateHeightForTarget(targetModel)
@@ -1958,7 +1954,7 @@ local function defeatScannedEnemiesStep(char, hrp, hum)
 		if tool then pcall(function() tool:Activate() end) end
 		tapPos(cfg.kerisPos)
 	else
-		pruneScanQueue(hrp.Position)
+		scanBatchState.pruneQueue(hrp.Position)
 		state.activeModel, state.activePart = nil, nil
 		updateHeightForTarget(nil)
 		restoreExpandedHitboxes()
@@ -2002,7 +1998,7 @@ local function switchMenuMode(newMode)
 	if state.closed or activeMode == newMode then return end
 	activeMode, state.emptyWaitStart, state.triggeringBridge = newMode, nil, false
 	witchGateHoldUntil = 0
-	resetEnemyScanBatch()
+	scanBatchState.reset()
 	local char = player.Character
 	releaseWitchGateAnchor(char and char:FindFirstChild("HumanoidRootPart"))
 	syncMenuTabsUI()
@@ -2038,7 +2034,7 @@ end)
 bindClick(closeBtn, function()
 	if state.closed then return end
 	updateFarmDurationTracker()
-	resetEnemyScanBatch()
+	scanBatchState.reset()
 	state.closed, state.running, state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart = true, false, false, nil, nil, nil
 	witchGateHoldUntil = 0
 	setCharacterCollisionForFarm(player.Character, false); restoreExpandedHitboxes()
@@ -2108,7 +2104,7 @@ bindClick(toggleBtn, function()
 	state.running = not state.running
 	if state.running then
 		state.elapsed, state.lastTick = 0, os.clock()
-		resetEnemyScanBatch()
+		scanBatchState.reset()
 		resetFarmRuntimeStates(); setCharacterCollisionForFarm(player.Character, true); scanWorkspaceForEnemies()
 		toggleBtn.Text, toggleBtn.BackgroundColor3 = "FARM: ON", Color3.fromRGB(45, 160, 75)
 		renderStatusPanel()
@@ -2118,9 +2114,9 @@ bindClick(toggleBtn, function()
 				local okTick, errTick = pcall(function()
 					local char, hrp, hum = getMyChar()
 					if char and hrp and hum then
-						defeatScannedEnemiesStep(char, hrp, hum)
+						scanBatchState.step(char, hrp, hum)
 					else
-						resetEnemyScanBatch()
+						scanBatchState.reset()
 						clearFarmActiveState()
 						setStatusText("Waiting character...")
 					end
@@ -2129,11 +2125,11 @@ bindClick(toggleBtn, function()
 				if not okTick then setStatusText("Loop recover: " .. tostring(errTick):sub(1, 32)) end
 				task.wait(0.35)
 			end
-			resetEnemyScanBatch()
+			scanBatchState.reset()
 			updateFarmDurationTracker(); clearFarmActiveState(); setStatusText("Status: Idle")
 		end)
 	else
-		resetEnemyScanBatch()
+		scanBatchState.reset()
 		updateFarmDurationTracker()
 		toggleBtn.Text, toggleBtn.BackgroundColor3 = "FARM: OFF", Color3.fromRGB(175, 45, 45)
 		clearFarmActiveState(); setStatusText("Status: Idle")
@@ -2147,7 +2143,7 @@ table.insert(connections, Workspace:GetAttributeChangedSignal("PvP"):Connect(fun
 end))
 
 table.insert(connections, player.CharacterAdded:Connect(function(newChar)
-	table.clear(savedCharCollide); resetEnemyScanBatch(); resetFarmRuntimeStates(); hookCharacterLifecycle(newChar); logPvpStatusIfChanged(true)
+	table.clear(savedCharCollide); scanBatchState.reset(); resetFarmRuntimeStates(); hookCharacterLifecycle(newChar); logPvpStatusIfChanged(true)
 end))
 
 table.insert(connections, Workspace.DescendantAdded:Connect(function(desc)
