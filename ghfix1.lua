@@ -54,9 +54,8 @@ local KEYWORDS = {
 	lawangKoriArea = { "jembatan_16_lawangkori", "lawangkori", "lawang kori", "lawang_kori" },
 }
 
-local activeMode, connections, configListConnections, charConnections = "tengah", {}, {}, {}
-
 local state = {
+	mode = "tengah",
 	running = false, closed = false, elapsed = 0, lastTick = nil, statusLine = "Status: Idle",
 	emptyWaitStart = nil, activeModel = nil, activePart = nil, triggeringBridge = false,
 	bridge1Stopped = false, bridge2Stopped = false, checkingBridgeId = nil,
@@ -67,15 +66,20 @@ local state = {
 	pvpStatus = "UNKNOWN", prevPvpStatus = nil, pvpSource = "-", lastPvpLog = 0,
 	durgaDefeatedPvpOn = false, lastRewardText = "-", rewardHistory = {},
 	minimizedMode = false,
+	witchGateHoldUntil = 0,
+	bathariDurgaDefeated = false,
+	spawnResetDoneForVisit = false,
+	preparedSafePos = nil,
+	lastGoodPos = nil,
+	lastSafeSaveClock = 0,
+	lastSpawnResetClock = 0,
+	chestClaimedThisOpening = false,
+	lastRewardStamp = 0,
+	lastRecordedRewardNorm = "",
+	pendingRewardCandidate = nil,
+	pendingRewardObj = nil,
+	pendingRewardToken = 0,
 }
-
-local witchGateHoldUntil = 0
-local bathariDurgaDefeated = false
-local spawnResetDoneForVisit = false
-local preparedSafePos = nil
-local lastGoodPos = nil
-local lastSafeSaveClock = 0
-local lastSpawnResetClock = 0
 
 local fps = {
 	enabled = false, origShadows = nil, origFogEnd = nil, origFogStart = nil,
@@ -83,12 +87,27 @@ local fps = {
 	queue = {}, queueIdx = 1, workerRunning = false, hooked = false, effects = {}, veg = {}, mats = {},
 }
 
-local expandedPartsCache, savedCharCollide, cachedEnemyEntries, trackedHumanoids = {}, {}, {}, {}
-local hookedRewardObjects, configsStore = setmetatable({}, { __mode = "k" }), { activeName = "Default", items = {} }
-local chestClaimedThisOpening, lastRewardStamp, lastRecordedRewardNorm = false, 0, ""
-local pendingRewardCandidate, pendingRewardObj, pendingRewardToken = nil, nil, 0
+local logState = {
+	pos = { lastPos = nil, lastPrint = 0, moveThreshold = 2.0, minInterval = 1.0, noCharLogged = false },
+	stage = { lastSignature = nil, lastPoll = 0 },
+	scanStage1 = { lastSignature = nil, lastPrint = 0, cooldown = 2.0 },
+}
 
-local renderStatusPanel, refreshHistoryMenuUI, refreshConfigListUI, syncMainMenuHeight, applyFpsBoost, updateHeightForTarget, restoreExpandedHitboxes, setCharacterCollisionForFarm, collectAllAliveEnemyLocations, resetChestRewardLock, logPlayerCoordinateToConsole, logStageOrTingkatToConsole, scanEnemiesInStage1
+local collections = {
+	connections = {},
+	configListConnections = {},
+	charConnections = {},
+	subMenuControllers = {},
+	expandedPartsCache = {},
+	savedCharCollide = {},
+	cachedEnemyEntries = {},
+	trackedHumanoids = {},
+	hookedRewardObjects = setmetatable({}, { __mode = "k" }),
+	configsStore = { activeName = "Default", items = {} },
+}
+
+local ui = {}
+local app = {}
 
 --------------------------------------------------------------------------------
 -- 3. SHARED UTILITIES
@@ -98,7 +117,7 @@ local function bindClick(btn, fn)
 	btn.Active = true
 	if btn:IsA("TextButton") or btn:IsA("ImageButton") then btn.AutoButtonColor = true end
 	local busy = false
-	table.insert(connections, btn.Activated:Connect(function()
+	table.insert(collections.connections, btn.Activated:Connect(function()
 		if busy then return end
 		busy = true
 		pcall(fn)
@@ -189,11 +208,11 @@ local function mountGui(screenGui)
 	return mounted
 end
 
-local gui = Instance.new("ScreenGui")
-gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder, gui.ZIndexBehavior, gui.Enabled =
+ui.gui = Instance.new("ScreenGui")
+ui.gui.Name, ui.gui.ResetOnSpawn, ui.gui.IgnoreGuiInset, ui.gui.DisplayOrder, ui.gui.ZIndexBehavior, ui.gui.Enabled =
 	"ButoAuto", false, true, 2147483647, Enum.ZIndexBehavior.Sibling, true
 
-if not mountGui(gui) then warn("[BUTO] Gagal mount ScreenGui.") return end
+if not mountGui(ui.gui) then warn("[BUTO] Gagal mount ScreenGui.") return end
 
 local function addCorner(inst, radius)
 	local c = Instance.new("UICorner")
@@ -208,43 +227,43 @@ local function addPadding(inst, padX, padY)
 	return p
 end
 
-local frame, titleBar, title = Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel")
-frame.Name, frame.Size, frame.AnchorPoint, frame.Position, frame.BackgroundColor3, frame.BorderSizePixel, frame.Active, frame.Visible, frame.ZIndex, frame.Parent =
-	"MainMenuFrame", UDim2.fromOffset(PANEL_W, 134), Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0), Color3.fromRGB(24, 24, 32), 0, true, true, 10, gui
-titleBar.Size, titleBar.BackgroundColor3, titleBar.BorderSizePixel, titleBar.Active, titleBar.ZIndex, titleBar.Parent =
-	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(44, 46, 62), 0, true, 11, frame
-title.Size, title.Position, title.BackgroundTransparency, title.TextColor3, title.Text, title.TextXAlignment, title.TextTruncate, title.Font, title.TextSize, title.ZIndex, title.Parent =
-	UDim2.new(1, -40, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(255, 255, 255), "BUTO MAIN MENU", Enum.TextXAlignment.Left, Enum.TextTruncate.AtEnd, Enum.Font.SourceSansBold, TXT_SZ, 12, titleBar
-addCorner(frame, 6); addCorner(titleBar, 6)
+ui.frame, ui.titleBar, ui.title = Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel")
+ui.frame.Name, ui.frame.Size, ui.frame.AnchorPoint, ui.frame.Position, ui.frame.BackgroundColor3, ui.frame.BorderSizePixel, ui.frame.Active, ui.frame.Visible, ui.frame.ZIndex, ui.frame.Parent =
+	"MainMenuFrame", UDim2.fromOffset(PANEL_W, 134), Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0), Color3.fromRGB(24, 24, 32), 0, true, true, 10, ui.gui
+ui.titleBar.Size, ui.titleBar.BackgroundColor3, ui.titleBar.BorderSizePixel, ui.titleBar.Active, ui.titleBar.ZIndex, ui.titleBar.Parent =
+	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(44, 46, 62), 0, true, 11, ui.frame
+ui.title.Size, ui.title.Position, ui.title.BackgroundTransparency, ui.title.TextColor3, ui.title.Text, ui.title.TextXAlignment, ui.title.TextTruncate, ui.title.Font, ui.title.TextSize, ui.title.ZIndex, ui.title.Parent =
+	UDim2.new(1, -40, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(255, 255, 255), "BUTO MAIN MENU", Enum.TextXAlignment.Left, Enum.TextTruncate.AtEnd, Enum.Font.SourceSansBold, TXT_SZ, 12, ui.titleBar
+addCorner(ui.frame, 6); addCorner(ui.titleBar, 6)
 
 local function makeTopBtn(text, xOffset, bgColor)
 	local b = Instance.new("TextButton")
 	b.Size, b.Position, b.BackgroundColor3, b.TextColor3, b.Text, b.Font, b.TextSize, b.Active, b.ZIndex, b.Parent =
-		UDim2.fromOffset(16, TITLE_H - 4), UDim2.new(1, xOffset, 0, 2), bgColor, Color3.fromRGB(255, 255, 255), text, Enum.Font.SourceSansBold, TXT_SZ, true, 12, titleBar
+		UDim2.fromOffset(16, TITLE_H - 4), UDim2.new(1, xOffset, 0, 2), bgColor, Color3.fromRGB(255, 255, 255), text, Enum.Font.SourceSansBold, TXT_SZ, true, 12, ui.titleBar
 	addCorner(b, 3)
 	return b
 end
 
-local miniBtn, closeBtn, restoreBtn = makeTopBtn("-", -36, Color3.fromRGB(70, 74, 96)), makeTopBtn("X", -18, Color3.fromRGB(170, 50, 50)), Instance.new("TextButton")
-restoreBtn.Name, restoreBtn.Size, restoreBtn.Position, restoreBtn.AnchorPoint, restoreBtn.BackgroundColor3, restoreBtn.TextColor3, restoreBtn.Text, restoreBtn.Font, restoreBtn.TextSize, restoreBtn.Active, restoreBtn.Visible, restoreBtn.ZIndex, restoreBtn.Parent =
-	"RestoreMenuBtn", UDim2.fromOffset(72, 28), UDim2.new(0.5, 0, 0, 8), Vector2.new(0.5, 0), Color3.fromRGB(44, 46, 62), Color3.fromRGB(255, 255, 255), "menu", Enum.Font.SourceSansBold, TXT_SZ, true, false, 50, gui
-addCorner(restoreBtn, 6)
+ui.miniBtn, ui.closeBtn, ui.restoreBtn = makeTopBtn("-", -36, Color3.fromRGB(70, 74, 96)), makeTopBtn("X", -18, Color3.fromRGB(170, 50, 50)), Instance.new("TextButton")
+ui.restoreBtn.Name, ui.restoreBtn.Size, ui.restoreBtn.Position, ui.restoreBtn.AnchorPoint, ui.restoreBtn.BackgroundColor3, ui.restoreBtn.TextColor3, ui.restoreBtn.Text, ui.restoreBtn.Font, ui.restoreBtn.TextSize, ui.restoreBtn.Active, ui.restoreBtn.Visible, ui.restoreBtn.ZIndex, ui.restoreBtn.Parent =
+	"RestoreMenuBtn", UDim2.fromOffset(72, 28), UDim2.new(0.5, 0, 0, 8), Vector2.new(0.5, 0), Color3.fromRGB(44, 46, 62), Color3.fromRGB(255, 255, 255), "menu", Enum.Font.SourceSansBold, TXT_SZ, true, false, 50, ui.gui
+addCorner(ui.restoreBtn, 6)
 
-local menuBar, menuDungeonHijauBtn, menuTengahBtn = Instance.new("Frame"), Instance.new("TextButton"), Instance.new("TextButton")
-menuBar.Size, menuBar.Position, menuBar.BackgroundColor3, menuBar.BorderSizePixel, menuBar.ZIndex, menuBar.Parent =
-	UDim2.new(1, -6, 0, TAB_H), UDim2.new(0, 3, 0, TITLE_H + 2), Color3.fromRGB(30, 31, 42), 0, 11, frame
-menuDungeonHijauBtn.Size, menuDungeonHijauBtn.Position, menuDungeonHijauBtn.BackgroundColor3, menuDungeonHijauBtn.TextColor3, menuDungeonHijauBtn.Text, menuDungeonHijauBtn.Font, menuDungeonHijauBtn.TextSize, menuDungeonHijauBtn.Active, menuDungeonHijauBtn.ZIndex, menuDungeonHijauBtn.Parent =
-	UDim2.new(0.5, -2, 1, -4), UDim2.new(0, 2, 0, 2), Color3.fromRGB(45, 145, 85), Color3.fromRGB(255, 255, 255), "dungeon hijau", Enum.Font.SourceSansBold, TXT_SZ, true, 12, menuBar
-menuTengahBtn.Size, menuTengahBtn.Position, menuTengahBtn.BackgroundColor3, menuTengahBtn.TextColor3, menuTengahBtn.Text, menuTengahBtn.Font, menuTengahBtn.TextSize, menuTengahBtn.Active, menuTengahBtn.ZIndex, menuTengahBtn.Parent =
-	UDim2.new(0.5, -2, 1, -4), UDim2.new(0.5, 0, 0, 2), Color3.fromRGB(55, 110, 185), Color3.fromRGB(255, 255, 255), "tengah", Enum.Font.SourceSansBold, TXT_SZ, true, 12, menuBar
-addCorner(menuBar, 4); addCorner(menuDungeonHijauBtn, 3); addCorner(menuTengahBtn, 3)
+ui.menuBar, ui.menuDungeonHijauBtn, ui.menuTengahBtn = Instance.new("Frame"), Instance.new("TextButton"), Instance.new("TextButton")
+ui.menuBar.Size, ui.menuBar.Position, ui.menuBar.BackgroundColor3, ui.menuBar.BorderSizePixel, ui.menuBar.ZIndex, ui.menuBar.Parent =
+	UDim2.new(1, -6, 0, TAB_H), UDim2.new(0, 3, 0, TITLE_H + 2), Color3.fromRGB(30, 31, 42), 0, 11, ui.frame
+ui.menuDungeonHijauBtn.Size, ui.menuDungeonHijauBtn.Position, ui.menuDungeonHijauBtn.BackgroundColor3, ui.menuDungeonHijauBtn.TextColor3, ui.menuDungeonHijauBtn.Text, ui.menuDungeonHijauBtn.Font, ui.menuDungeonHijauBtn.TextSize, ui.menuDungeonHijauBtn.Active, ui.menuDungeonHijauBtn.ZIndex, ui.menuDungeonHijauBtn.Parent =
+	UDim2.new(0.5, -2, 1, -4), UDim2.new(0, 2, 0, 2), Color3.fromRGB(45, 145, 85), Color3.fromRGB(255, 255, 255), "dungeon hijau", Enum.Font.SourceSansBold, TXT_SZ, true, 12, ui.menuBar
+ui.menuTengahBtn.Size, ui.menuTengahBtn.Position, ui.menuTengahBtn.BackgroundColor3, ui.menuTengahBtn.TextColor3, ui.menuTengahBtn.Text, ui.menuTengahBtn.Font, ui.menuTengahBtn.TextSize, ui.menuTengahBtn.Active, ui.menuTengahBtn.ZIndex, ui.menuTengahBtn.Parent =
+	UDim2.new(0.5, -2, 1, -4), UDim2.new(0.5, 0, 0, 2), Color3.fromRGB(55, 110, 185), Color3.fromRGB(255, 255, 255), "tengah", Enum.Font.SourceSansBold, TXT_SZ, true, 12, ui.menuBar
+addCorner(ui.menuBar, 4); addCorner(ui.menuDungeonHijauBtn, 3); addCorner(ui.menuTengahBtn, 3)
 
-local contentTopY, subMenuControllers = TITLE_H + TAB_H + 5, {}
-local mainContent, mainLayout = Instance.new("ScrollingFrame"), Instance.new("UIListLayout")
-mainContent.Size, mainContent.Position, mainContent.BackgroundTransparency, mainContent.BorderSizePixel, mainContent.ScrollBarThickness, mainContent.ScrollingDirection, mainContent.AutomaticCanvasSize, mainContent.CanvasSize, mainContent.Visible, mainContent.ZIndex, mainContent.Parent =
-	UDim2.new(1, -6, 1, -(contentTopY + 3)), UDim2.new(0, 3, 0, contentTopY), 1, 0, 3, Enum.ScrollingDirection.Y, Enum.AutomaticSize.None, UDim2.new(0, 0, 0, 0), true, 11, frame
-mainLayout.FillDirection, mainLayout.Padding, mainLayout.SortOrder, mainLayout.Parent =
-	Enum.FillDirection.Vertical, UDim.new(0, CARD_GAP), Enum.SortOrder.LayoutOrder, mainContent
+local contentTopY = TITLE_H + TAB_H + 5
+ui.mainContent, ui.mainLayout = Instance.new("ScrollingFrame"), Instance.new("UIListLayout")
+ui.mainContent.Size, ui.mainContent.Position, ui.mainContent.BackgroundTransparency, ui.mainContent.BorderSizePixel, ui.mainContent.ScrollBarThickness, ui.mainContent.ScrollingDirection, ui.mainContent.AutomaticCanvasSize, ui.mainContent.CanvasSize, ui.mainContent.Visible, ui.mainContent.ZIndex, ui.mainContent.Parent =
+	UDim2.new(1, -6, 1, -(contentTopY + 3)), UDim2.new(0, 3, 0, contentTopY), 1, 0, 3, Enum.ScrollingDirection.Y, Enum.AutomaticSize.None, UDim2.new(0, 0, 0, 0), true, 11, ui.frame
+ui.mainLayout.FillDirection, ui.mainLayout.Padding, ui.mainLayout.SortOrder, ui.mainLayout.Parent =
+	Enum.FillDirection.Vertical, UDim.new(0, CARD_GAP), Enum.SortOrder.LayoutOrder, ui.mainContent
 
 local function makeCollapsibleCard(parent, titleText, expandedHeightPx, orderIdx, accentColor, defaultCollapsed)
 	local collapsedHeightPx, isCollapsed = HDR_H + 6, (defaultCollapsed == true)
@@ -268,66 +287,67 @@ local function makeCollapsibleCard(parent, titleText, expandedHeightPx, orderIdx
 			isCollapsed = (collapsed == true)
 			body.Visible, subMiniBtn.Text = not isCollapsed, isCollapsed and "+" or "-"
 			card.Size = UDim2.new(1, -2, 0, isCollapsed and collapsedHeightPx or expandedHeightPx)
-			if syncMainMenuHeight then syncMainMenuHeight() end
+			if app.syncMainMenuHeight then app.syncMainMenuHeight() end
 		end,
 		isCollapsed = function() return isCollapsed end,
 	}
 	bindClick(subMiniBtn, function() if not state.closed then ctrl.setCollapsed(not isCollapsed) end end)
-	table.insert(subMenuControllers, ctrl)
+	table.insert(collections.subMenuControllers, ctrl)
 	return card, body, ctrl
 end
 
 local function collapseAllSubMenus()
-	for _, ctrl in ipairs(subMenuControllers) do
+	for _, ctrl in ipairs(collections.subMenuControllers) do
 		if ctrl and ctrl.setCollapsed then ctrl.setCollapsed(true) end
 	end
-	if syncMainMenuHeight then syncMainMenuHeight() end
+	if app.syncMainMenuHeight then app.syncMainMenuHeight() end
 end
 
 local function centerMainMenu()
-	if state.closed or not frame or not frame.Parent then return end
-	frame.AnchorPoint, frame.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0)
+	if state.closed or not ui.frame or not ui.frame.Parent then return end
+	ui.frame.AnchorPoint, ui.frame.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0)
 end
 
-syncMainMenuHeight = function()
-	if state.closed or not frame or not frame.Parent then return end
+app.syncMainMenuHeight = function()
+	if state.closed or not ui.frame or not ui.frame.Parent then return end
 	local totalH, visibleCount = 0, 0
-	for _, ctrl in ipairs(subMenuControllers) do
+	for _, ctrl in ipairs(collections.subMenuControllers) do
 		if ctrl and ctrl.card and ctrl.card.Parent and ctrl.card.Visible then
 			totalH += ctrl.isCollapsed() and ctrl.collapsedHeight or ctrl.expandedHeight
 			visibleCount += 1
 		end
 	end
 	if visibleCount > 1 then totalH += (visibleCount - 1) * CARD_GAP end
-	frame.AnchorPoint, frame.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0)
-	frame.Size = UDim2.fromOffset(PANEL_W, math.clamp(contentTopY + 3 + totalH + 4, MIN_H, MAX_H))
-	mainContent.CanvasSize = UDim2.new(0, 0, 0, totalH + 2)
+	ui.frame.AnchorPoint, ui.frame.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0)
+	ui.frame.Size = UDim2.fromOffset(PANEL_W, math.clamp(contentTopY + 3 + totalH + 4, MIN_H, MAX_H))
+	ui.mainContent.CanvasSize = UDim2.new(0, 0, 0, totalH + 2)
 end
 
 -- Cards: Auto Farm, FPS Boost, Config, Status & History Popup
-local _, controlHeightBody = makeCollapsibleCard(mainContent, "AUTO FARM & ATAS", 72, 1, Color3.fromRGB(140, 215, 165), true)
-local toggleBtn, hMinus, hLabel, hPlus, row2Y = Instance.new("TextButton"), Instance.new("TextButton"), Instance.new("TextLabel"), Instance.new("TextButton"), BTN_H + 3
-toggleBtn.Size, toggleBtn.BackgroundColor3, toggleBtn.TextColor3, toggleBtn.Text, toggleBtn.Font, toggleBtn.TextSize, toggleBtn.Active, toggleBtn.ZIndex, toggleBtn.Parent =
+local _, controlHeightBody = makeCollapsibleCard(ui.mainContent, "AUTO FARM & ATAS", 72, 1, Color3.fromRGB(140, 215, 165), true)
+local row2Y = BTN_H + 3
+ui.toggleBtn, ui.hMinus, ui.hLabel, ui.hPlus = Instance.new("TextButton"), Instance.new("TextButton"), Instance.new("TextLabel"), Instance.new("TextButton")
+ui.toggleBtn.Size, ui.toggleBtn.BackgroundColor3, ui.toggleBtn.TextColor3, ui.toggleBtn.Text, ui.toggleBtn.Font, ui.toggleBtn.TextSize, ui.toggleBtn.Active, ui.toggleBtn.ZIndex, ui.toggleBtn.Parent =
 	UDim2.new(1, 0, 0, BTN_H), Color3.fromRGB(175, 45, 45), Color3.fromRGB(255, 255, 255), "FARM: OFF", Enum.Font.SourceSansBold, TXT_SZ, true, 14, controlHeightBody
-hMinus.Size, hMinus.Position, hMinus.BackgroundColor3, hMinus.TextColor3, hMinus.Text, hMinus.Font, hMinus.TextSize, hMinus.Active, hMinus.ZIndex, hMinus.Parent =
+ui.hMinus.Size, ui.hMinus.Position, ui.hMinus.BackgroundColor3, ui.hMinus.TextColor3, ui.hMinus.Text, ui.hMinus.Font, ui.hMinus.TextSize, ui.hMinus.Active, ui.hMinus.ZIndex, ui.hMinus.Parent =
 	UDim2.new(0.22, -2, 0, BTN_H), UDim2.new(0, 0, 0, row2Y), Color3.fromRGB(72, 76, 98), Color3.fromRGB(255, 255, 255), "-", Enum.Font.SourceSansBold, TXT_SZ + 1, true, 14, controlHeightBody
-hLabel.Size, hLabel.Position, hLabel.BackgroundColor3, hLabel.TextColor3, hLabel.Text, hLabel.Font, hLabel.TextSize, hLabel.ZIndex, hLabel.Parent =
+ui.hLabel.Size, ui.hLabel.Position, ui.hLabel.BackgroundColor3, ui.hLabel.TextColor3, ui.hLabel.Text, ui.hLabel.Font, ui.hLabel.TextSize, ui.hLabel.ZIndex, ui.hLabel.Parent =
 	UDim2.new(0.56, -2, 0, BTN_H), UDim2.new(0.22, 1, 0, row2Y), Color3.fromRGB(46, 48, 64), Color3.fromRGB(255, 255, 255), "ATAS: 9", Enum.Font.SourceSansBold, TXT_SZ, 14, controlHeightBody
-hPlus.Size, hPlus.Position, hPlus.BackgroundColor3, hPlus.TextColor3, hPlus.Text, hPlus.Font, hPlus.TextSize, hPlus.Active, hPlus.ZIndex, hPlus.Parent =
+ui.hPlus.Size, ui.hPlus.Position, ui.hPlus.BackgroundColor3, ui.hPlus.TextColor3, ui.hPlus.Text, ui.hPlus.Font, ui.hPlus.TextSize, ui.hPlus.Active, ui.hPlus.ZIndex, ui.hPlus.Parent =
 	UDim2.new(0.22, -2, 0, BTN_H), UDim2.new(0.78, 2, 0, row2Y), Color3.fromRGB(72, 76, 98), Color3.fromRGB(255, 255, 255), "+", Enum.Font.SourceSansBold, TXT_SZ + 1, true, 14, controlHeightBody
-addCorner(toggleBtn, 4); addCorner(hMinus, 3); addCorner(hLabel, 3); addCorner(hPlus, 3)
+addCorner(ui.toggleBtn, 4); addCorner(ui.hMinus, 3); addCorner(ui.hLabel, 3); addCorner(ui.hPlus, 3)
 
-local _, fpsBody = makeCollapsibleCard(mainContent, "FPS BOOST", 44, 2, Color3.fromRGB(130, 200, 255), true)
-local fpsBoostBtn = Instance.new("TextButton")
-fpsBoostBtn.Size, fpsBoostBtn.BackgroundColor3, fpsBoostBtn.TextColor3, fpsBoostBtn.Text, fpsBoostBtn.Font, fpsBoostBtn.TextSize, fpsBoostBtn.Active, fpsBoostBtn.ZIndex, fpsBoostBtn.Parent =
+local _, fpsBody = makeCollapsibleCard(ui.mainContent, "FPS BOOST", 44, 2, Color3.fromRGB(130, 200, 255), true)
+ui.fpsBoostBtn = Instance.new("TextButton")
+ui.fpsBoostBtn.Size, ui.fpsBoostBtn.BackgroundColor3, ui.fpsBoostBtn.TextColor3, ui.fpsBoostBtn.Text, ui.fpsBoostBtn.Font, ui.fpsBoostBtn.TextSize, ui.fpsBoostBtn.Active, ui.fpsBoostBtn.ZIndex, ui.fpsBoostBtn.Parent =
 	UDim2.new(1, 0, 0, BTN_H), Color3.fromRGB(55, 62, 86), Color3.fromRGB(255, 255, 255), "FPS BOOST: OFF", Enum.Font.SourceSansBold, TXT_SZ, true, 14, fpsBody
-addCorner(fpsBoostBtn, 4)
+addCorner(ui.fpsBoostBtn, 4)
 
-local _, configBody = makeCollapsibleCard(mainContent, "CONFIG", 116, 3, Color3.fromRGB(130, 220, 175), true)
-local configNameBox = Instance.new("TextBox")
-configNameBox.Size, configNameBox.BackgroundColor3, configNameBox.TextColor3, configNameBox.PlaceholderText, configNameBox.PlaceholderColor3, configNameBox.Text, configNameBox.ClearTextOnFocus, configNameBox.Font, configNameBox.TextSize, configNameBox.ZIndex, configNameBox.Parent =
+local _, configBody = makeCollapsibleCard(ui.mainContent, "CONFIG", 116, 3, Color3.fromRGB(130, 220, 175), true)
+ui.configNameBox = Instance.new("TextBox")
+ui.configNameBox.Size, ui.configNameBox.BackgroundColor3, ui.configNameBox.TextColor3, ui.configNameBox.PlaceholderText, ui.configNameBox.PlaceholderColor3, ui.configNameBox.Text, ui.configNameBox.ClearTextOnFocus, ui.configNameBox.Font, ui.configNameBox.TextSize, ui.configNameBox.ZIndex, ui.configNameBox.Parent =
 	UDim2.new(1, 0, 0, 18), Color3.fromRGB(42, 42, 56), Color3.fromRGB(255, 255, 255), "Nama config...", Color3.fromRGB(150, 155, 175), "Default", false, Enum.Font.SourceSans, TXT_SZ, 14, configBody
-addCorner(configNameBox, 3)
+addCorner(ui.configNameBox, 3)
 
 local function makeCfgActBtn(text, wScale, xScale, xOff, bgColor)
 	local b = Instance.new("TextButton")
@@ -337,92 +357,92 @@ local function makeCfgActBtn(text, wScale, xScale, xOff, bgColor)
 	return b
 end
 
-local saveCfgBtn, editCfgBtn, delCfgBtn =
+ui.saveCfgBtn, ui.editCfgBtn, ui.delCfgBtn =
 	makeCfgActBtn("Save", 0.34, 0, 0, Color3.fromRGB(45, 135, 88)),
 	makeCfgActBtn("Edit", 0.33, 0.34, 1, Color3.fromRGB(170, 128, 35)),
 	makeCfgActBtn("Del", 0.33, 0.67, 2, Color3.fromRGB(170, 48, 48))
 
-local configScroll, configLayout = Instance.new("ScrollingFrame"), Instance.new("UIListLayout")
-configScroll.Size, configScroll.Position, configScroll.BackgroundColor3, configScroll.BorderSizePixel, configScroll.ScrollBarThickness, configScroll.CanvasSize, configScroll.ZIndex, configScroll.Parent =
+ui.configScroll, ui.configLayout = Instance.new("ScrollingFrame"), Instance.new("UIListLayout")
+ui.configScroll.Size, ui.configScroll.Position, ui.configScroll.BackgroundColor3, ui.configScroll.BorderSizePixel, ui.configScroll.ScrollBarThickness, ui.configScroll.CanvasSize, ui.configScroll.ZIndex, ui.configScroll.Parent =
 	UDim2.new(1, 0, 1, -41), UDim2.new(0, 0, 0, 41), Color3.fromRGB(22, 22, 30), 0, 2, UDim2.new(0, 0, 0, 0), 14, configBody
-configLayout.Padding, configLayout.SortOrder, configLayout.Parent = UDim.new(0, 2), Enum.SortOrder.LayoutOrder, configScroll
-addCorner(configScroll, 3)
+ui.configLayout.Padding, ui.configLayout.SortOrder, ui.configLayout.Parent = UDim.new(0, 2), Enum.SortOrder.LayoutOrder, ui.configScroll
+addCorner(ui.configScroll, 3)
 
-local _, statusBody = makeCollapsibleCard(mainContent, "STATUS", 116, 4, Color3.fromRGB(235, 195, 120), true)
-local infoLabel, historyBtn = Instance.new("TextLabel"), Instance.new("TextButton")
-infoLabel.Size, infoLabel.Position, infoLabel.BackgroundTransparency, infoLabel.TextColor3, infoLabel.Text, infoLabel.TextXAlignment, infoLabel.TextYAlignment, infoLabel.TextWrapped, infoLabel.Font, infoLabel.TextSize, infoLabel.ZIndex, infoLabel.Parent =
+local _, statusBody = makeCollapsibleCard(ui.mainContent, "STATUS", 116, 4, Color3.fromRGB(235, 195, 120), true)
+ui.infoLabel, ui.historyBtn = Instance.new("TextLabel"), Instance.new("TextButton")
+ui.infoLabel.Size, ui.infoLabel.Position, ui.infoLabel.BackgroundTransparency, ui.infoLabel.TextColor3, ui.infoLabel.Text, ui.infoLabel.TextXAlignment, ui.infoLabel.TextYAlignment, ui.infoLabel.TextWrapped, ui.infoLabel.Font, ui.infoLabel.TextSize, ui.infoLabel.ZIndex, ui.infoLabel.Parent =
 	UDim2.new(1, 0, 0, 72), UDim2.new(0, 0, 0, 0), 1, Color3.fromRGB(235, 235, 240), "Menu: tengah\nPVP: UNKNOWN\nHadiah: -\nStatus: Idle\nDurasi: 00:00:00", Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, Enum.Font.SourceSans, TXT_SZ, 14, statusBody
-historyBtn.Size, historyBtn.Position, historyBtn.BackgroundColor3, historyBtn.TextColor3, historyBtn.Text, historyBtn.Font, historyBtn.TextSize, historyBtn.Active, historyBtn.ZIndex, historyBtn.Parent =
+ui.historyBtn.Size, ui.historyBtn.Position, ui.historyBtn.BackgroundColor3, ui.historyBtn.TextColor3, ui.historyBtn.Text, ui.historyBtn.Font, ui.historyBtn.TextSize, ui.historyBtn.Active, ui.historyBtn.ZIndex, ui.historyBtn.Parent =
 	UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 0, 74), Color3.fromRGB(68, 92, 148), Color3.fromRGB(255, 255, 255), "History (0)", Enum.Font.SourceSansBold, TXT_SZ, true, 14, statusBody
-addCorner(historyBtn, 3)
+addCorner(ui.historyBtn, 3)
 
 -- Floating Status Panel when Main Menu is minimized
-local miniStatusFrame, miniStatusTitleBar, miniStatusTitle, miniStatusLabel =
+ui.miniStatusFrame, ui.miniStatusTitleBar, ui.miniStatusTitle, ui.miniStatusLabel =
 	Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel"), Instance.new("TextLabel")
-miniStatusFrame.Name, miniStatusFrame.Size, miniStatusFrame.Position, miniStatusFrame.AnchorPoint, miniStatusFrame.BackgroundColor3, miniStatusFrame.BorderSizePixel, miniStatusFrame.Active, miniStatusFrame.Visible, miniStatusFrame.ZIndex, miniStatusFrame.Parent =
-	"MiniStatusPanel", UDim2.fromOffset(PANEL_W, 114), UDim2.fromOffset(12, 44), Vector2.new(0, 0), Color3.fromRGB(24, 24, 32), 0, true, false, 20, gui
-miniStatusTitleBar.Size, miniStatusTitleBar.BackgroundColor3, miniStatusTitleBar.BorderSizePixel, miniStatusTitleBar.ZIndex, miniStatusTitleBar.Parent =
-	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(62, 54, 36), 0, 21, miniStatusFrame
-miniStatusTitle.Size, miniStatusTitle.Position, miniStatusTitle.BackgroundTransparency, miniStatusTitle.TextColor3, miniStatusTitle.Text, miniStatusTitle.TextXAlignment, miniStatusTitle.Font, miniStatusTitle.TextSize, miniStatusTitle.ZIndex, miniStatusTitle.Parent =
-	UDim2.new(1, -12, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(245, 210, 135), "STATUS", Enum.TextXAlignment.Left, Enum.Font.SourceSansBold, TXT_SZ, 22, miniStatusTitleBar
-miniStatusLabel.Size, miniStatusLabel.Position, miniStatusLabel.BackgroundTransparency, miniStatusLabel.TextColor3, miniStatusLabel.Text, miniStatusLabel.TextXAlignment, miniStatusLabel.TextYAlignment, miniStatusLabel.TextWrapped, miniStatusLabel.Font, miniStatusLabel.TextSize, miniStatusLabel.ZIndex, miniStatusLabel.Parent =
-	UDim2.new(1, -10, 1, -(TITLE_H + 4)), UDim2.new(0, 5, 0, TITLE_H + 2), 1, Color3.fromRGB(235, 235, 240), "Menu: tengah\nPVP: UNKNOWN\nHadiah: -\nStatus: Idle\nDurasi: 00:00:00", Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, Enum.Font.SourceSans, TXT_SZ, 22, miniStatusFrame
-addCorner(miniStatusFrame, 6); addCorner(miniStatusTitleBar, 6)
+ui.miniStatusFrame.Name, ui.miniStatusFrame.Size, ui.miniStatusFrame.Position, ui.miniStatusFrame.AnchorPoint, ui.miniStatusFrame.BackgroundColor3, ui.miniStatusFrame.BorderSizePixel, ui.miniStatusFrame.Active, ui.miniStatusFrame.Visible, ui.miniStatusFrame.ZIndex, ui.miniStatusFrame.Parent =
+	"MiniStatusPanel", UDim2.fromOffset(PANEL_W, 114), UDim2.fromOffset(12, 44), Vector2.new(0, 0), Color3.fromRGB(24, 24, 32), 0, true, false, 20, ui.gui
+ui.miniStatusTitleBar.Size, ui.miniStatusTitleBar.BackgroundColor3, ui.miniStatusTitleBar.BorderSizePixel, ui.miniStatusTitleBar.ZIndex, ui.miniStatusTitleBar.Parent =
+	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(62, 54, 36), 0, 21, ui.miniStatusFrame
+ui.miniStatusTitle.Size, ui.miniStatusTitle.Position, ui.miniStatusTitle.BackgroundTransparency, ui.miniStatusTitle.TextColor3, ui.miniStatusTitle.Text, ui.miniStatusTitle.TextXAlignment, ui.miniStatusTitle.Font, ui.miniStatusTitle.TextSize, ui.miniStatusTitle.ZIndex, ui.miniStatusTitle.Parent =
+	UDim2.new(1, -12, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(245, 210, 135), "STATUS", Enum.TextXAlignment.Left, Enum.Font.SourceSansBold, TXT_SZ, 22, ui.miniStatusTitleBar
+ui.miniStatusLabel.Size, ui.miniStatusLabel.Position, ui.miniStatusLabel.BackgroundTransparency, ui.miniStatusLabel.TextColor3, ui.miniStatusLabel.Text, ui.miniStatusLabel.TextXAlignment, ui.miniStatusLabel.TextYAlignment, ui.miniStatusLabel.TextWrapped, ui.miniStatusLabel.Font, ui.miniStatusLabel.TextSize, ui.miniStatusLabel.ZIndex, ui.miniStatusLabel.Parent =
+	UDim2.new(1, -10, 1, -(TITLE_H + 4)), UDim2.new(0, 5, 0, TITLE_H + 2), 1, Color3.fromRGB(235, 235, 240), "Menu: tengah\nPVP: UNKNOWN\nHadiah: -\nStatus: Idle\nDurasi: 00:00:00", Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, Enum.Font.SourceSans, TXT_SZ, 22, ui.miniStatusFrame
+addCorner(ui.miniStatusFrame, 6); addCorner(ui.miniStatusTitleBar, 6)
 
-local historyFrame, histTitleBar, histTitle, histCloseBtn, historyScroll, historyListLayout =
+ui.historyFrame, ui.histTitleBar, ui.histTitle, ui.histCloseBtn, ui.historyScroll, ui.historyListLayout =
 	Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel"), Instance.new("TextButton"), Instance.new("ScrollingFrame"), Instance.new("UIListLayout")
-historyFrame.Name, historyFrame.Size, historyFrame.Position, historyFrame.AnchorPoint, historyFrame.BackgroundColor3, historyFrame.BorderSizePixel, historyFrame.Active, historyFrame.Visible, historyFrame.ZIndex, historyFrame.Parent =
-	"RewardHistoryMenu", UDim2.fromOffset(PANEL_W, 210), UDim2.fromOffset(258, 80), Vector2.new(0, 0), Color3.fromRGB(24, 24, 32), 0, true, false, 20, gui
-histTitleBar.Size, histTitleBar.BackgroundColor3, histTitleBar.BorderSizePixel, histTitleBar.ZIndex, histTitleBar.Parent =
-	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(48, 56, 82), 0, 21, historyFrame
-histTitle.Size, histTitle.Position, histTitle.BackgroundTransparency, histTitle.TextColor3, histTitle.Text, histTitle.TextXAlignment, histTitle.Font, histTitle.TextSize, histTitle.ZIndex, histTitle.Parent =
-	UDim2.new(1, -24, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(255, 255, 255), "HISTORY HADIAH", Enum.TextXAlignment.Left, Enum.Font.SourceSansBold, TXT_SZ, 22, histTitleBar
-histCloseBtn.Size, histCloseBtn.Position, histCloseBtn.BackgroundColor3, histCloseBtn.TextColor3, histCloseBtn.Text, histCloseBtn.Font, histCloseBtn.TextSize, histCloseBtn.Active, histCloseBtn.ZIndex, histCloseBtn.Parent =
-	UDim2.fromOffset(16, TITLE_H - 4), UDim2.new(1, -18, 0, 2), Color3.fromRGB(170, 50, 50), Color3.fromRGB(255, 255, 255), "X", Enum.Font.SourceSansBold, TXT_SZ, true, 22, histTitleBar
-historyScroll.Size, historyScroll.Position, historyScroll.BackgroundColor3, historyScroll.BorderSizePixel, historyScroll.ScrollBarThickness, historyScroll.CanvasSize, historyScroll.ZIndex, historyScroll.Parent =
-	UDim2.new(1, -8, 1, -(TITLE_H + 8)), UDim2.new(0, 4, 0, TITLE_H + 4), Color3.fromRGB(30, 30, 40), 0, 3, UDim2.new(0, 0, 0, 0), 21, historyFrame
-historyListLayout.FillDirection, historyListLayout.Padding, historyListLayout.SortOrder, historyListLayout.Parent =
-	Enum.FillDirection.Vertical, UDim.new(0, 3), Enum.SortOrder.LayoutOrder, historyScroll
-addCorner(historyFrame, 6); addCorner(histTitleBar, 6); addCorner(histCloseBtn, 3); addCorner(historyScroll, 4); addPadding(historyScroll, 4, 4)
+ui.historyFrame.Name, ui.historyFrame.Size, ui.historyFrame.Position, ui.historyFrame.AnchorPoint, ui.historyFrame.BackgroundColor3, ui.historyFrame.BorderSizePixel, ui.historyFrame.Active, ui.historyFrame.Visible, ui.historyFrame.ZIndex, ui.historyFrame.Parent =
+	"RewardHistoryMenu", UDim2.fromOffset(PANEL_W, 210), UDim2.fromOffset(258, 80), Vector2.new(0, 0), Color3.fromRGB(24, 24, 32), 0, true, false, 20, ui.gui
+ui.histTitleBar.Size, ui.histTitleBar.BackgroundColor3, ui.histTitleBar.BorderSizePixel, ui.histTitleBar.ZIndex, ui.histTitleBar.Parent =
+	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(48, 56, 82), 0, 21, ui.historyFrame
+ui.histTitle.Size, ui.histTitle.Position, ui.histTitle.BackgroundTransparency, ui.histTitle.TextColor3, ui.histTitle.Text, ui.histTitle.TextXAlignment, ui.histTitle.Font, ui.histTitle.TextSize, ui.histTitle.ZIndex, ui.histTitle.Parent =
+	UDim2.new(1, -24, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(255, 255, 255), "HISTORY HADIAH", Enum.TextXAlignment.Left, Enum.Font.SourceSansBold, TXT_SZ, 22, ui.histTitleBar
+ui.histCloseBtn.Size, ui.histCloseBtn.Position, ui.histCloseBtn.BackgroundColor3, ui.histCloseBtn.TextColor3, ui.histCloseBtn.Text, ui.histCloseBtn.Font, ui.histCloseBtn.TextSize, ui.histCloseBtn.Active, ui.histCloseBtn.ZIndex, ui.histCloseBtn.Parent =
+	UDim2.fromOffset(16, TITLE_H - 4), UDim2.new(1, -18, 0, 2), Color3.fromRGB(170, 50, 50), Color3.fromRGB(255, 255, 255), "X", Enum.Font.SourceSansBold, TXT_SZ, true, 22, ui.histTitleBar
+ui.historyScroll.Size, ui.historyScroll.Position, ui.historyScroll.BackgroundColor3, ui.historyScroll.BorderSizePixel, ui.historyScroll.ScrollBarThickness, ui.historyScroll.CanvasSize, ui.historyScroll.ZIndex, ui.historyScroll.Parent =
+	UDim2.new(1, -8, 1, -(TITLE_H + 8)), UDim2.new(0, 4, 0, TITLE_H + 4), Color3.fromRGB(30, 30, 40), 0, 3, UDim2.new(0, 0, 0, 0), 21, ui.historyFrame
+ui.historyListLayout.FillDirection, ui.historyListLayout.Padding, ui.historyListLayout.SortOrder, ui.historyListLayout.Parent =
+	Enum.FillDirection.Vertical, UDim.new(0, 3), Enum.SortOrder.LayoutOrder, ui.historyScroll
+addCorner(ui.historyFrame, 6); addCorner(ui.histTitleBar, 6); addCorner(ui.histCloseBtn, 3); addCorner(ui.historyScroll, 4); addPadding(ui.historyScroll, 4, 4)
 
 local function positionMinimizedStatusAndHistory()
 	if state.closed then return end
 	local cam = Workspace.CurrentCamera
 	local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
 	local statusX = math.clamp(12, 4, math.max(4, vp.X - PANEL_W - 4))
-	local statusY = math.clamp(44, 4, math.max(4, vp.Y - miniStatusFrame.Size.Y.Offset - 4))
-	miniStatusFrame.Position = UDim2.fromOffset(statusX, statusY)
+	local statusY = math.clamp(44, 4, math.max(4, vp.Y - ui.miniStatusFrame.Size.Y.Offset - 4))
+	ui.miniStatusFrame.Position = UDim2.fromOffset(statusX, statusY)
 
 	local histX = statusX + PANEL_W + 8
 	local histY = statusY
 	if histX + PANEL_W > vp.X - 4 then
 		histX = statusX
-		histY = math.min(math.max(4, vp.Y - historyFrame.Size.Y.Offset - 4), statusY + miniStatusFrame.Size.Y.Offset + 6)
+		histY = math.min(math.max(4, vp.Y - ui.historyFrame.Size.Y.Offset - 4), statusY + ui.miniStatusFrame.Size.Y.Offset + 6)
 	end
-	historyFrame.Position = UDim2.fromOffset(math.floor(histX), math.floor(histY))
+	ui.historyFrame.Position = UDim2.fromOffset(math.floor(histX), math.floor(histY))
 end
 
-syncMainMenuHeight()
+app.syncMainMenuHeight()
 centerMainMenu()
 
 --------------------------------------------------------------------------------
 -- 5. UI STATE SYNCHRONIZATION & TELEMETRY
 --------------------------------------------------------------------------------
 local function syncMenuTabsUI()
-	local isGreen = (activeMode == "dungeon hijau")
-	menuDungeonHijauBtn.BackgroundColor3, menuDungeonHijauBtn.TextColor3 =
+	local isGreen = (state.mode == "dungeon hijau")
+	ui.menuDungeonHijauBtn.BackgroundColor3, ui.menuDungeonHijauBtn.TextColor3 =
 		isGreen and Color3.fromRGB(45, 145, 85) or Color3.fromRGB(52, 56, 76), isGreen and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(215, 220, 238)
-	menuTengahBtn.BackgroundColor3, menuTengahBtn.TextColor3 =
+	ui.menuTengahBtn.BackgroundColor3, ui.menuTengahBtn.TextColor3 =
 		(not isGreen) and Color3.fromRGB(55, 110, 185) or Color3.fromRGB(52, 56, 76), (not isGreen) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(215, 220, 238)
 end
 
 local function syncHeightLabel()
-	if hLabel and hLabel.Parent then hLabel.Text = "ATAS: " .. tostring(cfg.height) end
+	if ui.hLabel and ui.hLabel.Parent then ui.hLabel.Text = "ATAS: " .. tostring(cfg.height) end
 end
 
 local function syncFpsBoostButton()
-	if fpsBoostBtn and fpsBoostBtn.Parent then
-		fpsBoostBtn.Text, fpsBoostBtn.BackgroundColor3 =
+	if ui.fpsBoostBtn and ui.fpsBoostBtn.Parent then
+		ui.fpsBoostBtn.Text, ui.fpsBoostBtn.BackgroundColor3 =
 			fps.enabled and "FPS BOOST: ON" or "FPS BOOST: OFF", fps.enabled and Color3.fromRGB(35, 155, 105) or Color3.fromRGB(55, 62, 86)
 	end
 end
@@ -437,47 +457,43 @@ local function updateFarmDurationTracker()
 	end
 end
 
-renderStatusPanel = function()
+app.renderStatusPanel = function()
 	if state.closed then return end
 	updateFarmDurationTracker()
 	local pvpText = (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") and "ON (PVP->andariwxyz)" or tostring(state.pvpStatus or "UNKNOWN")
-	local formattedText = string.format("Menu: %s\nPVP: %s\nHadiah: %s\n%s\nDurasi: %s", activeMode, pvpText, tostring(state.lastRewardText or "-"), state.statusLine, formatDurationHMS(state.elapsed))
-	if infoLabel and infoLabel.Parent then
-		infoLabel.Text = formattedText
-	end
-	if miniStatusLabel and miniStatusLabel.Parent then
-		miniStatusLabel.Text = formattedText
-	end
+	local formattedText = string.format("Menu: %s\nPVP: %s\nHadiah: %s\n%s\nDurasi: %s", state.mode, pvpText, tostring(state.lastRewardText or "-"), state.statusLine, formatDurationHMS(state.elapsed))
+	if ui.infoLabel and ui.infoLabel.Parent then ui.infoLabel.Text = formattedText end
+	if ui.miniStatusLabel and ui.miniStatusLabel.Parent then ui.miniStatusLabel.Text = formattedText end
 end
 
 local function setStatusText(txt)
 	if type(txt) == "string" and txt ~= "" then state.statusLine = txt end
-	renderStatusPanel()
+	if app.renderStatusPanel then app.renderStatusPanel() end
 end
 
-refreshHistoryMenuUI = function()
-	if state.closed or not historyScroll or not historyScroll.Parent then return end
-	for _, ch in ipairs(historyScroll:GetChildren()) do
+app.refreshHistoryMenuUI = function()
+	if state.closed or not ui.historyScroll or not ui.historyScroll.Parent then return end
+	for _, ch in ipairs(ui.historyScroll:GetChildren()) do
 		if ch:IsA("Frame") then ch:Destroy() end
 	end
 	local count = #state.rewardHistory
 	for idx = count, 1, -1 do
 		local entry, itemRow, lbl = state.rewardHistory[idx], Instance.new("Frame"), Instance.new("TextLabel")
 		itemRow.Size, itemRow.BackgroundColor3, itemRow.BorderSizePixel, itemRow.LayoutOrder, itemRow.ZIndex, itemRow.Parent =
-			UDim2.new(1, -4, 0, 26), Color3.fromRGB(40, 40, 54), 0, (count - idx) + 1, 22, historyScroll
+			UDim2.new(1, -4, 0, 26), Color3.fromRGB(40, 40, 54), 0, (count - idx) + 1, 22, ui.historyScroll
 		addCorner(itemRow, 3)
 		lbl.Size, lbl.Position, lbl.BackgroundTransparency, lbl.TextColor3, lbl.TextXAlignment, lbl.TextWrapped, lbl.Font, lbl.TextSize, lbl.Text, lbl.ZIndex, lbl.Parent =
 			UDim2.new(1, -6, 1, 0), UDim2.new(0, 3, 0, 0), 1, Color3.fromRGB(240, 240, 248), Enum.TextXAlignment.Left, true, Enum.Font.SourceSans, TXT_SZ, string.format("#%d [%s] %s", idx, tostring(entry.time), tostring(entry.text)), 23, itemRow
 	end
-	historyScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(0, count * 29))
+	ui.historyScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(0, count * 29))
 end
 
 --------------------------------------------------------------------------------
 -- 6. ZONE, BRIDGE, DURGA DEFEATED & SPAWN RESET RULES
 --------------------------------------------------------------------------------
-resetChestRewardLock = function()
-	chestClaimedThisOpening, pendingRewardCandidate, pendingRewardObj = false, nil, nil
-	pendingRewardToken += 1
+local function resetChestRewardLock()
+	state.chestClaimedThisOpening, state.pendingRewardCandidate, state.pendingRewardObj = false, nil, nil
+	state.pendingRewardToken += 1
 end
 
 local function isNearSpawnOrigin(hrp)
@@ -486,16 +502,16 @@ local function isNearSpawnOrigin(hrp)
 end
 
 local function disableBridgeChecksAfterDurgaDefeated()
-	bathariDurgaDefeated = true
-	spawnResetDoneForVisit = false
+	state.bathariDurgaDefeated = true
+	state.spawnResetDoneForVisit = false
 	FIXED_BRIDGES.pasetranDurgaReached = true
 	state.bridge1Stopped, state.bridge2Stopped = true, true
 	state.checkingBridgeId, state.triggeringBridge, state.emptyWaitStart = nil, false, nil
-	preparedSafePos = nil
+	state.preparedSafePos = nil
 end
 
 local function resetBridgeRulesOnReturnToSpawn()
-	bathariDurgaDefeated = false
+	state.bathariDurgaDefeated = false
 	state.durgaDefeatedPvpOn = false
 	FIXED_BRIDGES.pasetranDurgaReached = false
 	FIXED_BRIDGES.lawangKoriReached = false
@@ -503,12 +519,12 @@ local function resetBridgeRulesOnReturnToSpawn()
 	state.lastLocName = nil
 	state.bridge1Stopped, state.bridge2Stopped = false, false
 	state.checkingBridgeId, state.triggeringBridge, state.emptyWaitStart = nil, false, nil
-	preparedSafePos, lastGoodPos = nil, nil
+	state.preparedSafePos, state.lastGoodPos = nil, nil
 	resetChestRewardLock()
 end
 
 local function lockLawangKoriReached()
-	if bathariDurgaDefeated then return end
+	if state.bathariDurgaDefeated then return end
 	FIXED_BRIDGES.lawangKoriReached, state.bridge1Stopped = true, true
 	if state.checkingBridgeId == 1 then state.checkingBridgeId, state.triggeringBridge = nil, false end
 end
@@ -522,7 +538,7 @@ local function resetDurgaBridgeRules()
 end
 
 local function isAtLawangKori(hrp)
-	if bathariDurgaDefeated then return false end
+	if state.bathariDurgaDefeated then return false end
 	if FIXED_BRIDGES.lawangKoriReached then state.bridge1Stopped = true return true end
 	if (state.lastLocName and hasKeyword(state.lastLocName:lower(), KEYWORDS.lawangKoriArea)) or (hrp and hrp.Parent and (hrp.Position - FIXED_BRIDGES.lawangKoriPos).Magnitude <= 140) then
 		lockLawangKoriReached()
@@ -546,11 +562,11 @@ local function isNearOrAtDurgaLocation(hrp)
 end
 
 local function checkAndMarkBathariDurgaDefeated(hrp, targetModel)
-	if spawnResetDoneForVisit or isNearSpawnOrigin(hrp) then
+	if state.spawnResetDoneForVisit or isNearSpawnOrigin(hrp) then
 		resetBridgeRulesOnReturnToSpawn()
 		return false
 	end
-	if bathariDurgaDefeated then return true end
+	if state.bathariDurgaDefeated then return true end
 	if targetModel and hasKeyword(targetModel.Name:lower(), KEYWORDS.durgaArea) then
 		local tHum = targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true)
 		if not tHum or tHum.Health <= 0 then
@@ -611,10 +627,10 @@ local function logPvpStatusIfChanged(force)
 		elseif status == "ON" and isNearOrAtDurgaLocation(hrp) and (prev == "OFF" or prev == "UNKNOWN" or state.durgaDefeatedPvpOn) then
 			state.durgaDefeatedPvpOn = true
 			disableBridgeChecksAfterDurgaDefeated()
-		elseif status == "OFF" and (prev == "ON" or state.durgaDefeatedPvpOn or bathariDurgaDefeated) then
+		elseif status == "OFF" and (prev == "ON" or state.durgaDefeatedPvpOn or state.bathariDurgaDefeated) then
 			resetBridgeRulesOnReturnToSpawn()
 		end
-		if renderStatusPanel then renderStatusPanel() end
+		if app.renderStatusPanel then app.renderStatusPanel() end
 	end
 end
 
@@ -627,7 +643,7 @@ local function getCurrentLocationName(hrp)
 end
 
 local function isInPasetranDurga(hrp)
-	if bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then return true end
+	if state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then return true end
 	if not hrp or not hrp.Parent then return false end
 	local now = os.clock()
 	if (now - (FIXED_BRIDGES.lastDurgaCheck or 0)) < 1.5 and FIXED_BRIDGES.pasetranDurgaReached then return true end
@@ -652,10 +668,10 @@ local function getRemainingDungeonEnemiesFromGui()
 end
 
 local function hasEnemyNearBridge1()
-	if bathariDurgaDefeated then return false, nil end
+	if state.bathariDurgaDefeated then return false, nil end
 	local b1Pos = FIXED_BRIDGES[1] and FIXED_BRIDGES[1].pos
-	if not b1Pos or not collectAllAliveEnemyLocations then return false, nil end
-	for _, item in ipairs(collectAllAliveEnemyLocations()) do
+	if not b1Pos or not app.collectAllAliveEnemyLocations then return false, nil end
+	for _, item in ipairs(app.collectAllAliveEnemyLocations()) do
 		if item.pos and (item.pos - b1Pos).Magnitude <= JEMBATAN_1_LOCK_RADIUS then
 			return true, item
 		end
@@ -667,7 +683,7 @@ end
 -- 7. CHEST REWARD LISTENER
 --------------------------------------------------------------------------------
 local function isInsideDurgaChestGui(obj)
-	if not obj or not obj.Parent or obj == gui or obj:IsDescendantOf(gui) then return false end
+	if not obj or not obj.Parent or obj == ui.gui or obj:IsDescendantOf(ui.gui) then return false end
 	local anc = obj.Parent
 	while anc and anc ~= playerGui do
 		local low = anc.Name:lower()
@@ -732,21 +748,21 @@ local function findSiblingMultiplier(obj)
 end
 
 local function commitRewardObtained(finalText)
-	if chestClaimedThisOpening or not finalText then return end
+	if state.chestClaimedThisOpening or not finalText then return end
 	local low, now = finalText:lower(), os.clock()
-	if low == lastRecordedRewardNorm and (now - lastRewardStamp) < 3.0 then return end
+	if low == state.lastRecordedRewardNorm and (now - state.lastRewardStamp) < 3.0 then return end
 
-	chestClaimedThisOpening, lastRecordedRewardNorm, lastRewardStamp, state.lastRewardText = true, low, now, finalText
-	pendingRewardCandidate, pendingRewardObj = nil, nil
+	state.chestClaimedThisOpening, state.lastRecordedRewardNorm, state.lastRewardStamp, state.lastRewardText = true, low, now, finalText
+	state.pendingRewardCandidate, state.pendingRewardObj = nil, nil
 	table.insert(state.rewardHistory, { time = os.date("%H:%M:%S"), text = finalText })
 	if #state.rewardHistory > 50 then table.remove(state.rewardHistory, 1) end
-	if historyBtn and historyBtn.Parent then historyBtn.Text = string.format("History (%d)", #state.rewardHistory) end
-	if historyFrame.Visible and refreshHistoryMenuUI then refreshHistoryMenuUI() end
-	if renderStatusPanel then renderStatusPanel() end
+	if ui.historyBtn and ui.historyBtn.Parent then ui.historyBtn.Text = string.format("History (%d)", #state.rewardHistory) end
+	if ui.historyFrame.Visible and app.refreshHistoryMenuUI then app.refreshHistoryMenuUI() end
+	if app.renderStatusPanel then app.renderStatusPanel() end
 end
 
 local function recordRewardObtained(rewardText, sourceObj)
-	if chestClaimedThisOpening then return end
+	if state.chestClaimedThisOpening then return end
 	local extracted, isComplete = isValidChestReward(rewardText)
 	if not extracted then return end
 	if not isComplete and extracted == "Putaran Peran" then
@@ -755,14 +771,14 @@ local function recordRewardObtained(rewardText, sourceObj)
 			extracted, isComplete = string.format("Putaran Peran %sx", sibMult), true
 		end
 	end
-	pendingRewardCandidate, pendingRewardObj = extracted, sourceObj
-	pendingRewardToken += 1
-	local myToken = pendingRewardToken
+	state.pendingRewardCandidate, state.pendingRewardObj = extracted, sourceObj
+	state.pendingRewardToken += 1
+	local myToken = state.pendingRewardToken
 	task.delay(0.65, function()
-		if state.closed or chestClaimedThisOpening or myToken ~= pendingRewardToken then return end
-		local finalText = pendingRewardCandidate
+		if state.closed or state.chestClaimedThisOpening or myToken ~= state.pendingRewardToken then return end
+		local finalText = state.pendingRewardCandidate
 		if finalText == "Putaran Peran" then
-			local sibMult = findSiblingMultiplier(pendingRewardObj)
+			local sibMult = findSiblingMultiplier(state.pendingRewardObj)
 			finalText = sibMult and string.format("Putaran Peran %sx", sibMult) or "Putaran Peran 1x"
 		end
 		commitRewardObtained(finalText)
@@ -771,29 +787,29 @@ end
 
 local function hookRewardListeners()
 	local function checkObjForReward(obj)
-		if not obj or state.closed or chestClaimedThisOpening or obj == gui or obj:IsDescendantOf(gui) then return end
+		if not obj or state.closed or state.chestClaimedThisOpening or obj == ui.gui or obj:IsDescendantOf(ui.gui) then return end
 		if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible and isInsideDurgaChestGui(obj) then
 			recordRewardObtained(obj.Text, obj)
 		end
 	end
 	local function attachToChestObject(desc)
-		if not desc or state.closed or desc == gui or desc:IsDescendantOf(gui) then return end
+		if not desc or state.closed or desc == ui.gui or desc:IsDescendantOf(ui.gui) then return end
 		if isInsideDurgaChestGui(desc) and (desc:IsA("GuiObject") or desc:IsA("ScreenGui")) then
 			if desc:IsA("GuiObject") then
-				table.insert(connections, desc:GetPropertyChangedSignal("Visible"):Connect(function()
+				table.insert(collections.connections, desc:GetPropertyChangedSignal("Visible"):Connect(function()
 					if not desc.Visible then resetChestRewardLock() elseif desc:IsA("TextLabel") or desc:IsA("TextButton") then checkObjForReward(desc) end
 				end))
 			end
-			table.insert(connections, desc.AncestryChanged:Connect(function(_, parent) if not parent then resetChestRewardLock() end end))
+			table.insert(collections.connections, desc.AncestryChanged:Connect(function(_, parent) if not parent then resetChestRewardLock() end end))
 		end
-		if not (desc:IsA("TextLabel") or desc:IsA("TextButton")) or not isInsideDurgaChestGui(desc) or hookedRewardObjects[desc] then return end
-		hookedRewardObjects[desc] = true
+		if not (desc:IsA("TextLabel") or desc:IsA("TextButton")) or not isInsideDurgaChestGui(desc) or collections.hookedRewardObjects[desc] then return end
+		collections.hookedRewardObjects[desc] = true
 		task.defer(function() checkObjForReward(desc) end)
-		table.insert(connections, desc:GetPropertyChangedSignal("Text"):Connect(function() checkObjForReward(desc) end))
+		table.insert(collections.connections, desc:GetPropertyChangedSignal("Text"):Connect(function() checkObjForReward(desc) end))
 	end
 	if playerGui then
 		for _, desc in ipairs(playerGui:GetDescendants()) do attachToChestObject(desc) end
-		table.insert(connections, playerGui.DescendantAdded:Connect(function(desc) if not state.closed then attachToChestObject(desc) end end))
+		table.insert(collections.connections, playerGui.DescendantAdded:Connect(function(desc) if not state.closed then attachToChestObject(desc) end end))
 	end
 end
 
@@ -801,7 +817,7 @@ end
 -- 8. FPS BOOST & VISUAL OPTIMIZER
 --------------------------------------------------------------------------------
 local function isProtectedGameplayObject(inst)
-	return not inst or inst == gui or inst:IsDescendantOf(gui)
+	return not inst or inst == ui.gui or inst:IsDescendantOf(ui.gui)
 		or (player.Character and (inst == player.Character or inst:IsDescendantOf(player.Character)))
 		or inst:FindFirstAncestorOfClass("Humanoid") ~= nil
 end
@@ -857,7 +873,7 @@ local function applyTerrainBoost(enabled)
 end
 
 local function optimizeVisualInstance(inst)
-	if not inst or not inst.Parent or inst:IsDescendantOf(gui) then return end
+	if not inst or not inst.Parent or inst:IsDescendantOf(ui.gui) then return end
 	if inst:IsA("Atmosphere") then
 		if fps.effects[inst] == nil then fps.effects[inst] = { kind = "atmosphere", density = inst.Density } end
 		pcall(function() inst.Density = 0 end)
@@ -909,7 +925,7 @@ local function enqueueFpsRoot(root)
 	end)
 end
 
-applyFpsBoost = function(enabled)
+app.applyFpsBoost = function(enabled)
 	fps.enabled = (enabled == true)
 	syncFpsBoostButton()
 	if fps.enabled then
@@ -961,7 +977,7 @@ end
 --------------------------------------------------------------------------------
 local function buildCurrentConfigData()
 	return {
-		menuMode = activeMode, heightOffset = cfg.dynamicHeight and cfg.savedHeight or cfg.height,
+		menuMode = state.mode, heightOffset = cfg.dynamicHeight and cfg.savedHeight or cfg.height,
 		slot1WeaponName = state.lockedSlot1 or cfg.slot1Weapon, kerisX = cfg.kerisPos.X, kerisY = cfg.kerisPos.Y,
 		ultX = cfg.ultPos.X, ultY = cfg.ultPos.Y, autoUltEnabled = cfg.autoUlt, ultCooldown = cfg.ultCooldown,
 		ultKeyName = cfg.ultKey and cfg.ultKey.Name or "R", autoDodgeEnabled = cfg.autoDodge,
@@ -973,7 +989,7 @@ end
 
 local function applyConfigData(data)
 	if type(data) ~= "table" then return end
-	if data.menuMode == "dungeon hijau" or data.menuMode == "tengah" then activeMode = data.menuMode; syncMenuTabsUI() end
+	if data.menuMode == "dungeon hijau" or data.menuMode == "tengah" then state.mode = data.menuMode; syncMenuTabsUI() end
 	cfg.savedHeight = (type(data.heightOffset) == "number") and math.clamp(data.heightOffset, 1, 24) or cfg.defaultHeight
 	cfg.dynamicHeight, cfg.height = false, cfg.savedHeight
 	syncHeightLabel()
@@ -992,14 +1008,14 @@ local function applyConfigData(data)
 	if type(data.hitboxExpandX) == "number" and type(data.hitboxExpandY) == "number" and type(data.hitboxExpandZ) == "number" then
 		cfg.hitboxSize = Vector3.new(math.clamp(data.hitboxExpandX, 4, 40), math.clamp(data.hitboxExpandY, 4, 40), math.clamp(data.hitboxExpandZ, 4, 40))
 	end
-	if type(data.fpsBoostEnabled) == "boolean" then applyFpsBoost(data.fpsBoostEnabled) end
+	if type(data.fpsBoostEnabled) == "boolean" then app.applyFpsBoost(data.fpsBoostEnabled) end
 
-	local durgaDone = bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached
+	local durgaDone = state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached
 	state.emptyWaitStart, state.bridge1Stopped, state.bridge2Stopped, state.checkingBridgeId = nil, durgaDone or FIXED_BRIDGES.lawangKoriReached, durgaDone, nil
 end
 
 local function persistConfigsToStorage()
-	local ok, encoded = pcall(function() return HttpService:JSONEncode(configsStore) end)
+	local ok, encoded = pcall(function() return HttpService:JSONEncode(collections.configsStore) end)
 	if not ok or not encoded then return false end
 	pcall(function() player:SetAttribute("ButoAutoConfigs", encoded) end)
 	if typeof(writefile) == "function" then pcall(function() writefile(cfg.configFile, encoded) end) end
@@ -1022,55 +1038,55 @@ local function loadConfigsFromStorage()
 	if raw then
 		local okD, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
 		if okD and type(decoded) == "table" and type(decoded.items) == "table" then
-			configsStore.activeName, configsStore.items = type(decoded.activeName) == "string" and decoded.activeName or "Default", decoded.items
+			collections.configsStore.activeName, collections.configsStore.items = type(decoded.activeName) == "string" and decoded.activeName or "Default", decoded.items
 		end
 	end
-	if not configsStore.items["Default"] then configsStore.items["Default"] = buildCurrentConfigData(); persistConfigsToStorage() end
-	local targetName = configsStore.items[configsStore.activeName] and configsStore.activeName or "Default"
-	state.selectedConfig, configNameBox.Text = targetName, targetName
-	applyConfigData(configsStore.items[targetName])
+	if not collections.configsStore.items["Default"] then collections.configsStore.items["Default"] = buildCurrentConfigData(); persistConfigsToStorage() end
+	local targetName = collections.configsStore.items[collections.configsStore.activeName] and collections.configsStore.activeName or "Default"
+	state.selectedConfig, ui.configNameBox.Text = targetName, targetName
+	applyConfigData(collections.configsStore.items[targetName])
 end
 
-refreshConfigListUI = function()
+app.refreshConfigListUI = function()
 	if state.closed then return end
-	for _, conn in ipairs(configListConnections) do pcall(function() conn:Disconnect() end) end
-	table.clear(configListConnections)
-	for _, child in ipairs(configScroll:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
+	for _, conn in ipairs(collections.configListConnections) do pcall(function() conn:Disconnect() end) end
+	table.clear(collections.configListConnections)
+	for _, child in ipairs(ui.configScroll:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
 	local names, rowH = {}, 16
-	for name in pairs(configsStore.items) do table.insert(names, name) end
+	for name in pairs(collections.configsStore.items) do table.insert(names, name) end
 	table.sort(names)
 	for idx, cfgName in ipairs(names) do
 		local row, loadBtn = Instance.new("Frame"), Instance.new("TextButton")
 		row.Size, row.BackgroundColor3, row.BorderSizePixel, row.LayoutOrder, row.ZIndex, row.Parent =
-			UDim2.new(1, -3, 0, rowH), (cfgName == state.selectedConfig) and Color3.fromRGB(45, 115, 75) or Color3.fromRGB(36, 36, 48), 0, idx, 15, configScroll
+			UDim2.new(1, -3, 0, rowH), (cfgName == state.selectedConfig) and Color3.fromRGB(45, 115, 75) or Color3.fromRGB(36, 36, 48), 0, idx, 15, ui.configScroll
 		addCorner(row, 3)
 		loadBtn.Size, loadBtn.Position, loadBtn.BackgroundTransparency, loadBtn.TextColor3, loadBtn.TextXAlignment, loadBtn.TextTruncate, loadBtn.Font, loadBtn.TextSize, loadBtn.Text, loadBtn.Active, loadBtn.ZIndex, loadBtn.Parent =
 			UDim2.new(1, -4, 1, 0), UDim2.new(0, 2, 0, 0), 1, Color3.fromRGB(255, 255, 255), Enum.TextXAlignment.Left, Enum.TextTruncate.AtEnd, Enum.Font.SourceSans, TXT_SZ, cfgName, true, 16, row
 		bindClick(loadBtn, function()
-			state.selectedConfig, configNameBox.Text, configsStore.activeName = cfgName, cfgName, cfgName
-			applyConfigData(configsStore.items[cfgName]); refreshConfigListUI(); persistConfigsToStorage()
+			state.selectedConfig, ui.configNameBox.Text, collections.configsStore.activeName = cfgName, cfgName, cfgName
+			applyConfigData(collections.configsStore.items[cfgName]); app.refreshConfigListUI(); persistConfigsToStorage()
 			setStatusText("Config dimuat: " .. cfgName)
 		end)
 	end
-	configScroll.CanvasSize = UDim2.new(0, 0, 0, #names * (rowH + 2))
+	ui.configScroll.CanvasSize = UDim2.new(0, 0, 0, #names * (rowH + 2))
 end
 
 --------------------------------------------------------------------------------
 -- 10. CHARACTER, TITIK AMAN ANTI-TERPENTAL/JATUH, ATURAN SPAWN & COMBAT
 --------------------------------------------------------------------------------
-setCharacterCollisionForFarm = function(char, disableCollide)
+local function setCharacterCollisionForFarm(char, disableCollide)
 	if not char then return end
 	if disableCollide then
 		for _, part in ipairs(char:GetDescendants()) do
 			if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
-				if savedCharCollide[part] == nil then savedCharCollide[part] = part.CanCollide end
+				if collections.savedCharCollide[part] == nil then collections.savedCharCollide[part] = part.CanCollide end
 				pcall(function() part.CanCollide = false end)
 			end
 		end
 	else
-		for part, origCollide in pairs(savedCharCollide) do
+		for part, origCollide in pairs(collections.savedCharCollide) do
 			if part and part.Parent and part:IsA("BasePart") then pcall(function() part.CanCollide = origCollide end) end
-			savedCharCollide[part] = nil
+			collections.savedCharCollide[part] = nil
 		end
 	end
 end
@@ -1084,7 +1100,7 @@ end
 local function holdCharacterAtWitchOnDefeat(hrp, witchPos)
 	if state.closed or not hrp or not hrp.Parent or typeof(witchPos) ~= "Vector3" then return end
 	local holdPos = witchPos + Vector3.new(0, tonumber(cfg.height) or 9, 0)
-	witchGateHoldUntil = os.clock() + 3.0
+	state.witchGateHoldUntil = os.clock() + 3.0
 	pcall(function()
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
@@ -1095,7 +1111,7 @@ end
 
 local function updateWitchGateHold(hrp)
 	if not hrp or not hrp.Parent then return false end
-	if os.clock() < witchGateHoldUntil then
+	if os.clock() < state.witchGateHoldUntil then
 		pcall(function()
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
@@ -1108,42 +1124,42 @@ local function updateWitchGateHold(hrp)
 end
 
 local function prepareSafePointBeforeLaunch(hrp, hum)
-	if state.closed or bathariDurgaDefeated or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then return end
+	if state.closed or state.bathariDurgaDefeated or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then return end
 	if isNearSpawnOrigin(hrp) then return end
 
 	local pos = hrp.Position
 	local now = os.clock()
 	local vy = hrp.AssemblyLinearVelocity.Y
-	local jumpedUpTooHigh = lastGoodPos and ((pos.Y - lastGoodPos.Y) > 22) and (vy > 15)
+	local jumpedUpTooHigh = state.lastGoodPos and ((pos.Y - state.lastGoodPos.Y) > 22) and (vy > 15)
 	local fallingFast = vy < -25
 	local maxHp = (hum.MaxHealth and hum.MaxHealth > 0) and hum.MaxHealth or 100
 	local hpSafe = (hum.Health / maxHp) >= 0.60
 
 	if jumpedUpTooHigh or fallingFast or not hpSafe then return end
 
-	lastGoodPos = pos
-	if (now - lastSafeSaveClock) >= 0.4 then
-		lastSafeSaveClock = now
-		preparedSafePos = pos
+	state.lastGoodPos = pos
+	if (now - state.lastSafeSaveClock) >= 0.4 then
+		state.lastSafeSaveClock = now
+		state.preparedSafePos = pos
 	end
 end
 
 local function handleSpawnOriginRules(hrp, hum)
 	if state.closed or not state.running or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then return false end
 	if not isNearSpawnOrigin(hrp) then
-		spawnResetDoneForVisit = false
+		state.spawnResetDoneForVisit = false
 		return false
 	end
 
-	local wasDurgaDefeated = bathariDurgaDefeated
+	local wasDurgaDefeated = state.bathariDurgaDefeated
 	resetBridgeRulesOnReturnToSpawn()
-	spawnResetDoneForVisit = true
+	state.spawnResetDoneForVisit = true
 
 	local now = os.clock()
-	if (now - lastSpawnResetClock) < 1.0 then
+	if (now - state.lastSpawnResetClock) < 1.0 then
 		return wasDurgaDefeated
 	end
-	lastSpawnResetClock = now
+	state.lastSpawnResetClock = now
 
 	if wasDurgaDefeated then
 		setStatusText("Di titik spawn -> Durga kalah direset (false), cek jembatan aktif.")
@@ -1153,9 +1169,9 @@ local function handleSpawnOriginRules(hrp, hum)
 		return true
 	end
 
-	if preparedSafePos then
-		local dest = preparedSafePos
-		preparedSafePos = nil
+	if state.preparedSafePos then
+		local dest = state.preparedSafePos
+		state.preparedSafePos = nil
 		pcall(function()
 			releaseWitchGateAnchor(hrp)
 			hrp.AssemblyLinearVelocity = Vector3.zero
@@ -1192,7 +1208,7 @@ local function getMyChar()
 	if not c then return nil, nil, nil end
 	local hrp, hum = c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
 	if not hrp or not hum or hum.Health <= 0 then
-		witchGateHoldUntil = 0
+		state.witchGateHoldUntil = 0
 		releaseWitchGateAnchor(hrp)
 		return nil, nil, nil
 	end
@@ -1294,7 +1310,7 @@ local function findUltRemoteEvent()
 end
 
 local function triggerUltimateIfReady(char)
-	if activeMode ~= "tengah" then return false end
+	if state.mode ~= "tengah" then return false end
 	if state.closed or not cfg.autoUlt or (os.clock() - state.lastUlt) < cfg.ultCooldown then return false end
 
 	state.lastUlt = os.clock()
@@ -1310,21 +1326,21 @@ local function triggerUltimateIfReady(char)
 	return fired
 end
 
-restoreExpandedHitboxes = function()
+local function restoreExpandedHitboxes()
 	state.lastExpandedModel = nil
-	for part, origSize in pairs(expandedPartsCache) do
+	for part, origSize in pairs(collections.expandedPartsCache) do
 		if part and part.Parent and part:IsA("BasePart") and typeof(origSize) == "Vector3" then
 			pcall(function() part.Size, part.Transparency = origSize, 1 end)
 		end
-		expandedPartsCache[part] = nil
+		collections.expandedPartsCache[part] = nil
 	end
 end
 
 local function applyEnemyHitboxExpansion(targetModel)
 	if state.closed or not cfg.expandHitbox or not targetModel or not targetModel.Parent then return end
 	local hrp = targetModel:FindFirstChild("HumanoidRootPart") or targetModel:FindFirstChild("HumanoidRootPart", true)
-	if not hrp or not hrp:IsA("BasePart") or (state.lastExpandedModel == targetModel and expandedPartsCache[hrp] ~= nil) then return end
-	if expandedPartsCache[hrp] == nil then expandedPartsCache[hrp] = hrp.Size end
+	if not hrp or not hrp:IsA("BasePart") or (state.lastExpandedModel == targetModel and collections.expandedPartsCache[hrp] ~= nil) then return end
+	if collections.expandedPartsCache[hrp] == nil then collections.expandedPartsCache[hrp] = hrp.Size end
 	pcall(function() hrp.Size, hrp.CanCollide, hrp.Transparency = cfg.hitboxSize, false, 1 end)
 	state.lastExpandedModel = targetModel
 end
@@ -1356,7 +1372,7 @@ local function getOverrideHeightForTarget(targetModel)
 	return nil
 end
 
-updateHeightForTarget = function(targetModel)
+local function updateHeightForTarget(targetModel)
 	local normalHeight = math.clamp(tonumber(cfg.savedHeight) or cfg.defaultHeight, 1, 24)
 	cfg.savedHeight = normalHeight
 	local overrideHeight = getOverrideHeightForTarget(targetModel)
@@ -1416,7 +1432,7 @@ end
 local function registerPotentialEnemy(obj)
 	if not obj or not obj:IsA("Model") or obj == player.Character or Players:GetPlayerFromCharacter(obj) then return end
 	local hum = obj:FindFirstChildOfClass("Humanoid") or obj:FindFirstChildWhichIsA("Humanoid", true)
-	if hum and hum.Health > 0 and not isExcludedTarget(obj, hum) then trackedHumanoids[obj] = hum end
+	if hum and hum.Health > 0 and not isExcludedTarget(obj, hum) then collections.trackedHumanoids[obj] = hum end
 end
 
 local function scanWorkspaceForEnemies()
@@ -1424,7 +1440,7 @@ local function scanWorkspaceForEnemies()
 		if desc:IsA("Humanoid") and desc.Health > 0 then
 			local enemyModel = (desc.Parent and desc.Parent:IsA("Model")) and desc.Parent or findEnemyModelAncestor(desc)
 			if enemyModel and enemyModel ~= player.Character and not Players:GetPlayerFromCharacter(enemyModel) and not isExcludedTarget(enemyModel, desc) then
-				trackedHumanoids[enemyModel] = desc
+				collections.trackedHumanoids[enemyModel] = desc
 			end
 		end
 	end
@@ -1433,7 +1449,7 @@ end
 local function refreshEnemyCache(force)
 	local character, now = player.Character, os.clock()
 	local myRoot = character and character:FindFirstChild("HumanoidRootPart")
-	if not force and (now - state.lastEnemyCache) < 0.35 and #cachedEnemyEntries > 0 then return cachedEnemyEntries end
+	if not force and (now - state.lastEnemyCache) < 0.35 and #collections.cachedEnemyEntries > 0 then return collections.cachedEnemyEntries end
 	state.lastEnemyCache = now
 	if state.running and (force or (now - state.lastFallbackScan) >= (cfg.fallbackScanInterval or 3.0)) then
 		state.lastFallbackScan = now
@@ -1441,16 +1457,16 @@ local function refreshEnemyCache(force)
 	end
 
 	local list = {}
-	for obj, hum in pairs(trackedHumanoids) do
+	for obj, hum in pairs(collections.trackedHumanoids) do
 		if not obj or not obj.Parent or not hum or not hum.Parent or hum.Health <= 0 or obj == character or isExcludedTarget(obj, hum) then
-			trackedHumanoids[obj] = nil
+			collections.trackedHumanoids[obj] = nil
 		else
 			local root = getTargetRoot(obj)
 			if root then
 				local nameLower = obj.Name:lower()
-				if not spawnResetDoneForVisit and not isNearSpawnOrigin(myRoot) then
+				if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(myRoot) then
 					if hasKeyword(nameLower, KEYWORDS.durgaArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 150 then lockDurgaReachedPermanent()
-					elseif not bathariDurgaDefeated and hasKeyword(nameLower, KEYWORDS.lawangKoriArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 140 then lockLawangKoriReached() end
+					elseif not state.bathariDurgaDefeated and hasKeyword(nameLower, KEYWORDS.lawangKoriArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 140 then lockLawangKoriReached() end
 				end
 				local isNormal, isSrigala, isKumbakarna, isIndrajit = classifyButo(nameLower), isSrigalaTarget(nameLower), isKumbakarnaModel(obj), isIndrajitModel(obj)
 				table.insert(list, {
@@ -1461,11 +1477,11 @@ local function refreshEnemyCache(force)
 			end
 		end
 	end
-	cachedEnemyEntries = list
-	return cachedEnemyEntries
+	collections.cachedEnemyEntries = list
+	return collections.cachedEnemyEntries
 end
 
-collectAllAliveEnemyLocations = function()
+app.collectAllAliveEnemyLocations = function()
 	local char = player.Character
 	local list, seen = {}, {}
 
@@ -1479,7 +1495,7 @@ collectAllAliveEnemyLocations = function()
 						local root = getTargetRoot(model)
 						if root and root.Parent then
 							seen[model] = true
-							trackedHumanoids[model] = desc
+							collections.trackedHumanoids[model] = desc
 							table.insert(list, {
 								model = model,
 								hum = desc,
@@ -1546,59 +1562,6 @@ local function findNearestHumanoidAroundPos(centerPos, radius)
 	return bestModel, bestDist, bestRoot
 end
 
-local function findPvpTarget(myRoot)
-	if not myRoot then return nil, math.huge, nil end
-	local bestAndari, bestPlayer = { nil, math.huge, nil }, { nil, math.huge, nil }
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= player then
-			local c = plr.Character
-			local hum, root = c and (c:FindFirstChildOfClass("Humanoid") or c:FindFirstChildWhichIsA("Humanoid", true)), c and getTargetRoot(c)
-			if c and c.Parent and hum and hum.Health > 0 and root then
-				local d, nLow = (myRoot.Position - root.Position).Magnitude, (plr.Name .. " " .. plr.DisplayName .. " " .. c.Name):lower()
-				if string.find(nLow, "andariwxyz", 1, true) ~= nil then
-					if d < bestAndari[2] then bestAndari[1], bestAndari[2], bestAndari[3] = c, d, root end
-				elseif d < bestPlayer[2] then bestPlayer[1], bestPlayer[2], bestPlayer[3] = c, d, root end
-			end
-		end
-	end
-	return bestAndari[1] and unpack(bestAndari) or unpack(bestPlayer)
-end
-
-local function FindNearestButo()
-	local character = player.Character
-	local myRoot = character and character:FindFirstChild("HumanoidRootPart")
-	if not myRoot then return nil, math.huge, nil end
-
-	if state.durgaDefeatedPvpOn and state.pvpStatus == "ON" then
-		local pvpModel, pvpDist, pvpRoot = findPvpTarget(myRoot)
-		if pvpModel and pvpRoot then return pvpModel, pvpDist, pvpRoot end
-	end
-
-	local best = { k = { nil, math.huge, nil }, i = { nil, math.huge, nil }, s = { nil, math.huge, nil }, any = { nil, math.huge, nil } }
-	local function trySet(slot, m, d, r) if d < slot[2] then slot[1], slot[2], slot[3] = m, d, r end end
-
-	for _, entry in ipairs(refreshEnemyCache(false)) do
-		if entry.isEnemyTarget and entry.model and entry.model.Parent and entry.root and entry.root.Parent and entry.hum and entry.hum.Health > 0 then
-			local d = (myRoot.Position - entry.root.Position).Magnitude
-			if d <= cfg.enemyDetectRadius then
-				if entry.isKumbakarna then trySet(best.k, entry.model, d, entry.root) end
-				if entry.isIndrajit then trySet(best.i, entry.model, d, entry.root) end
-				if entry.isSrigala then trySet(best.s, entry.model, d, entry.root) end
-				trySet(best.any, entry.model, d, entry.root)
-			end
-		end
-	end
-
-	if activeMode == "tengah" then
-		if cfg.prioKumbakarna and best.k[1] then return unpack(best.k) end
-		if cfg.prioIndrajit and best.i[1] then return unpack(best.i) end
-	end
-	if cfg.prioSrigala and best.s[1] then return unpack(best.s) end
-	if best.k[1] then return unpack(best.k) end
-	if best.i[1] then return unpack(best.i) end
-	return unpack(best.any)
-end
-
 --------------------------------------------------------------------------------
 -- 12. NAVIGATION & FARM LOOP ENGINE
 --------------------------------------------------------------------------------
@@ -1613,8 +1576,8 @@ local function hoverAbove(hrp, targetPart)
 end
 
 local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
-	if bathariDurgaDefeated then return false end
-	if activeMode ~= "dungeon hijau" or state.closed or not state.running or not hrp or not hum then return false end
+	if state.bathariDurgaDefeated then return false end
+	if state.mode ~= "dungeon hijau" or state.closed or not state.running or not hrp or not hum then return false end
 	if isInPasetranDurga(hrp) or (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") then setStatusText("Gapura_BathariDurga / PVP ON -> Cek jembatan 1 & 2 OFF."); return false end
 	if isAtLawangKori(hrp) then state.bridge1Stopped = true end
 
@@ -1689,7 +1652,7 @@ local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 end
 
 local function handleEmptyTargetWithDelay(char, hrp, hum, tool, dodged)
-	if bathariDurgaDefeated then
+	if state.bathariDurgaDefeated then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
 		setStatusText(string.format("Bathari Durga kalah -> Skip cek jembatan 1 & 2%s", dodged and " | DODGE" or ""))
 		return false
@@ -1703,7 +1666,7 @@ local function handleEmptyTargetWithDelay(char, hrp, hum, tool, dodged)
 		setStatusText(string.format("PVP ON: Cari andariwxyz / player tersisa%s", dodged and " | DODGE" or ""))
 		return false
 	end
-	if activeMode == "tengah" then
+	if state.mode == "tengah" then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
 		setStatusText(string.format("Cari Kumbakarna/Indrajit (Tengah)%s", dodged and " | DODGE" or ""))
 		return false
@@ -1745,14 +1708,14 @@ end
 
 local function resetFarmRuntimeStates()
 	state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart, state.lastExpandedModel, state.lastHealth = false, nil, nil, nil, nil, nil
-	witchGateHoldUntil = 0
+	state.witchGateHoldUntil = 0
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	releaseWitchGateAnchor(hrp)
 	if isNearSpawnOrigin(hrp) then
 		resetBridgeRulesOnReturnToSpawn()
-		spawnResetDoneForVisit = true
-	elseif bathariDurgaDefeated then
+		state.spawnResetDoneForVisit = true
+	elseif state.bathariDurgaDefeated then
 		disableBridgeChecksAfterDurgaDefeated()
 	elseif not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON" then
 		resetDurgaBridgeRules()
@@ -1766,7 +1729,7 @@ end
 
 local function clearFarmActiveState()
 	state.emptyWaitStart, state.activeModel, state.activePart, state.lastHealth = nil, nil, nil, nil
-	witchGateHoldUntil = 0
+	state.witchGateHoldUntil = 0
 	local char = player.Character
 	releaseWitchGateAnchor(char and char:FindFirstChild("HumanoidRootPart"))
 	updateHeightForTarget(nil); setCharacterCollisionForFarm(char, false); restoreExpandedHitboxes()
@@ -1866,7 +1829,7 @@ function scanBatchState.performScan(myPos)
 	end
 
 	table.sort(candidates, function(a, b)
-		if activeMode == "tengah" then
+		if state.mode == "tengah" then
 			if cfg.prioKumbakarna and a.isKumbakarna ~= b.isKumbakarna then return a.isKumbakarna end
 			if cfg.prioIndrajit and a.isIndrajit ~= b.isIndrajit then return a.isIndrajit end
 		end
@@ -1926,7 +1889,7 @@ function scanBatchState.step(char, hrp, hum)
 		updateHeightForTarget(targetModel)
 		applyEnemyHitboxExpansion(targetModel)
 
-		if activeMode == "dungeon hijau" and tpPos then
+		if state.mode == "dungeon hijau" and tpPos then
 			teleportToLocation(hrp, tpPos)
 		else
 			hoverAbove(hrp, targetPart)
@@ -1952,7 +1915,7 @@ function scanBatchState.step(char, hrp, hum)
 		state.activeModel, state.activePart = nil, nil
 		updateHeightForTarget(nil)
 		restoreExpandedHitboxes()
-		if activeMode == "tengah" then triggerUltimateIfReady(char) end
+		if state.mode == "tengah" then triggerUltimateIfReady(char) end
 
 		if not scanPaused and #scanBatchState.queue == 0 then
 			setStatusText("Musuh batch habis -> Scan ulang...")
@@ -1965,12 +1928,12 @@ end
 -- 13. EVENT LISTENERS & UI BINDINGS
 --------------------------------------------------------------------------------
 local function hookCharacterLifecycle(newChar)
-	for _, conn in ipairs(charConnections) do pcall(function() conn:Disconnect() end) end
-	table.clear(charConnections)
+	for _, conn in ipairs(collections.charConnections) do pcall(function() conn:Disconnect() end) end
+	table.clear(collections.charConnections)
 	if not newChar then return end
 	local bp = player:FindFirstChild("Backpack")
 
-	table.insert(charConnections, newChar.ChildAdded:Connect(function(child)
+	table.insert(collections.charConnections, newChar.ChildAdded:Connect(function(child)
 		if state.closed then return end
 		if child:IsA("Tool") then
 			if isBowOrArrowTool(child) and state.running then
@@ -1989,9 +1952,9 @@ local function hookCharacterLifecycle(newChar)
 end
 
 local function switchMenuMode(newMode)
-	if state.closed or activeMode == newMode then return end
-	activeMode, state.emptyWaitStart, state.triggeringBridge = newMode, nil, false
-	witchGateHoldUntil = 0
+	if state.closed or state.mode == newMode then return end
+	state.mode, state.emptyWaitStart, state.triggeringBridge = newMode, nil, false
+	state.witchGateHoldUntil = 0
 	scanBatchState.reset()
 	local char = player.Character
 	releaseWitchGateAnchor(char and char:FindFirstChild("HumanoidRootPart"))
@@ -1999,7 +1962,7 @@ local function switchMenuMode(newMode)
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if isNearSpawnOrigin(hrp) then
 		resetBridgeRulesOnReturnToSpawn()
-	elseif bathariDurgaDefeated then
+	elseif state.bathariDurgaDefeated then
 		disableBridgeChecksAfterDurgaDefeated()
 	elseif not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON" then
 		resetDurgaBridgeRules()
@@ -2010,111 +1973,111 @@ local function switchMenuMode(newMode)
 	setStatusText(state.running and ("Pindah ke menu: " .. newMode) or "Status: Idle")
 end
 
-bindClick(menuDungeonHijauBtn, function() switchMenuMode("dungeon hijau") end)
-bindClick(menuTengahBtn, function() switchMenuMode("tengah") end)
+bindClick(ui.menuDungeonHijauBtn, function() switchMenuMode("dungeon hijau") end)
+bindClick(ui.menuTengahBtn, function() switchMenuMode("tengah") end)
 
-bindClick(miniBtn, function()
+bindClick(ui.miniBtn, function()
 	if state.closed then return end
 	state.minimizedMode = true
-	frame.Visible = false
-	restoreBtn.AnchorPoint, restoreBtn.Position, restoreBtn.Visible = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), true
-	renderStatusPanel()
-	refreshHistoryMenuUI()
+	ui.frame.Visible = false
+	ui.restoreBtn.AnchorPoint, ui.restoreBtn.Position, ui.restoreBtn.Visible = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), true
+	app.renderStatusPanel()
+	app.refreshHistoryMenuUI()
 	positionMinimizedStatusAndHistory()
-	miniStatusFrame.Visible = true
-	historyFrame.Visible = true
+	ui.miniStatusFrame.Visible = true
+	ui.historyFrame.Visible = true
 end)
 
-bindClick(restoreBtn, function()
+bindClick(ui.restoreBtn, function()
 	if state.closed then return end
 	state.minimizedMode = false
-	restoreBtn.Visible = false
-	miniStatusFrame.Visible = false
-	historyFrame.Visible = false
-	syncMainMenuHeight(); centerMainMenu(); frame.Visible = true
+	ui.restoreBtn.Visible = false
+	ui.miniStatusFrame.Visible = false
+	ui.historyFrame.Visible = false
+	app.syncMainMenuHeight(); centerMainMenu(); ui.frame.Visible = true
 end)
 
-bindClick(closeBtn, function()
+bindClick(ui.closeBtn, function()
 	if state.closed then return end
 	updateFarmDurationTracker()
 	scanBatchState.reset()
 	state.closed, state.running, state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart, state.minimizedMode = true, false, false, nil, nil, nil, false
-	witchGateHoldUntil = 0
+	state.witchGateHoldUntil = 0
 	setCharacterCollisionForFarm(player.Character, false); restoreExpandedHitboxes()
-	if fps.enabled then applyFpsBoost(false) end
-	for _, conn in ipairs(charConnections) do pcall(function() conn:Disconnect() end) end
-	for _, conn in ipairs(configListConnections) do pcall(function() conn:Disconnect() end) end
-	for _, conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
-	table.clear(charConnections); table.clear(configListConnections); table.clear(connections)
-	pcall(function() gui:Destroy() end)
+	if fps.enabled then app.applyFpsBoost(false) end
+	for _, conn in ipairs(collections.charConnections) do pcall(function() conn:Disconnect() end) end
+	for _, conn in ipairs(collections.configListConnections) do pcall(function() conn:Disconnect() end) end
+	for _, conn in ipairs(collections.connections) do pcall(function() conn:Disconnect() end) end
+	table.clear(collections.charConnections); table.clear(collections.configListConnections); table.clear(collections.connections)
+	pcall(function() ui.gui:Destroy() end)
 end)
 
-bindClick(historyBtn, function()
+bindClick(ui.historyBtn, function()
 	if state.closed then return end
-	historyFrame.Visible = not historyFrame.Visible
-	if historyFrame.Visible then
+	ui.historyFrame.Visible = not ui.historyFrame.Visible
+	if ui.historyFrame.Visible then
 		if state.minimizedMode then
 			positionMinimizedStatusAndHistory()
 		else
-			local mainPos, mainSize, cam = frame.AbsolutePosition, frame.AbsoluteSize, Workspace.CurrentCamera
+			local mainPos, mainSize, cam = ui.frame.AbsolutePosition, ui.frame.AbsoluteSize, Workspace.CurrentCamera
 			local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
 			local targetX = mainPos.X + mainSize.X + 8
 			if targetX + PANEL_W > vp.X - 4 then targetX = math.max(4, mainPos.X - PANEL_W - 8) end
-			historyFrame.Position = UDim2.fromOffset(math.floor(targetX), math.floor(mainPos.Y))
+			ui.historyFrame.Position = UDim2.fromOffset(math.floor(targetX), math.floor(mainPos.Y))
 		end
-		refreshHistoryMenuUI()
+		app.refreshHistoryMenuUI()
 	end
 end)
 
-bindClick(histCloseBtn, function() historyFrame.Visible = false end)
-bindClick(fpsBoostBtn, function() if not state.closed then applyFpsBoost(not fps.enabled); setStatusText(fps.enabled and "FPS Boost Ekstrem: ON" or "FPS Boost Ekstrem: OFF") end end)
-bindClick(hMinus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) - 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
-bindClick(hPlus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) + 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
+bindClick(ui.histCloseBtn, function() ui.historyFrame.Visible = false end)
+bindClick(ui.fpsBoostBtn, function() if not state.closed then app.applyFpsBoost(not fps.enabled); setStatusText(fps.enabled and "FPS Boost Ekstrem: ON" or "FPS Boost Ekstrem: OFF") end end)
+bindClick(ui.hMinus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) - 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
+bindClick(ui.hPlus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) + 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
 
-bindClick(saveCfgBtn, function()
+bindClick(ui.saveCfgBtn, function()
 	if state.closed then return end
-	local name = configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
+	local name = ui.configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
 	if name == "" then setStatusText("Nama config tidak boleh kosong.") return end
-	configsStore.items[name], configsStore.activeName, state.selectedConfig = buildCurrentConfigData(), name, name
-	persistConfigsToStorage(); refreshConfigListUI(); setStatusText("Config disimpan: " .. name)
+	collections.configsStore.items[name], collections.configsStore.activeName, state.selectedConfig = buildCurrentConfigData(), name, name
+	persistConfigsToStorage(); app.refreshConfigListUI(); setStatusText("Config disimpan: " .. name)
 end)
 
-bindClick(editCfgBtn, function()
+bindClick(ui.editCfgBtn, function()
 	if state.closed then return end
-	local newName = configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
+	local newName = ui.configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
 	if newName == "" then setStatusText("Isi nama config untuk di-edit.") return end
-	if state.selectedConfig and configsStore.items[state.selectedConfig] and state.selectedConfig ~= newName then configsStore.items[state.selectedConfig] = nil end
-	configsStore.items[newName], configsStore.activeName, state.selectedConfig = buildCurrentConfigData(), newName, newName
-	persistConfigsToStorage(); refreshConfigListUI(); setStatusText("Config di-edit: " .. newName)
+	if state.selectedConfig and collections.configsStore.items[state.selectedConfig] and state.selectedConfig ~= newName then collections.configsStore.items[state.selectedConfig] = nil end
+	collections.configsStore.items[newName], collections.configsStore.activeName, state.selectedConfig = buildCurrentConfigData(), newName, newName
+	persistConfigsToStorage(); app.refreshConfigListUI(); setStatusText("Config di-edit: " .. newName)
 end)
 
-bindClick(delCfgBtn, function()
+bindClick(ui.delCfgBtn, function()
 	if state.closed then return end
-	local targetName = configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
+	local targetName = ui.configNameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
 	if targetName == "" then targetName = state.selectedConfig end
-	if not targetName or not configsStore.items[targetName] then setStatusText("Config tidak ditemukan.") return end
-	configsStore.items[targetName] = nil
+	if not targetName or not collections.configsStore.items[targetName] then setStatusText("Config tidak ditemukan.") return end
+	collections.configsStore.items[targetName] = nil
 	local remaining = {}
-	for k in pairs(configsStore.items) do table.insert(remaining, k) end
+	for k in pairs(collections.configsStore.items) do table.insert(remaining, k) end
 	table.sort(remaining)
 	if #remaining > 0 then
-		state.selectedConfig, configsStore.activeName, configNameBox.Text = remaining[1], remaining[1], remaining[1]
-		applyConfigData(configsStore.items[remaining[1]])
+		state.selectedConfig, collections.configsStore.activeName, ui.configNameBox.Text = remaining[1], remaining[1], remaining[1]
+		applyConfigData(collections.configsStore.items[remaining[1]])
 	else
-		state.selectedConfig, configsStore.activeName, configNameBox.Text, configsStore.items["Default"] = "Default", "Default", "Default", buildCurrentConfigData()
+		state.selectedConfig, collections.configsStore.activeName, ui.configNameBox.Text, collections.configsStore.items["Default"] = "Default", "Default", "Default", buildCurrentConfigData()
 	end
-	persistConfigsToStorage(); refreshConfigListUI(); setStatusText("Config dihapus: " .. targetName)
+	persistConfigsToStorage(); app.refreshConfigListUI(); setStatusText("Config dihapus: " .. targetName)
 end)
 
-bindClick(toggleBtn, function()
+bindClick(ui.toggleBtn, function()
 	if state.closed then return end
 	state.running = not state.running
 	if state.running then
 		state.elapsed, state.lastTick = 0, os.clock()
 		scanBatchState.reset()
 		resetFarmRuntimeStates(); setCharacterCollisionForFarm(player.Character, true); scanWorkspaceForEnemies()
-		toggleBtn.Text, toggleBtn.BackgroundColor3 = "FARM: ON", Color3.fromRGB(45, 160, 75)
-		renderStatusPanel()
+		ui.toggleBtn.Text, ui.toggleBtn.BackgroundColor3 = "FARM: ON", Color3.fromRGB(45, 160, 75)
+		app.renderStatusPanel()
 
 		task.spawn(function()
 			while state.running and not state.closed do
@@ -2127,7 +2090,7 @@ bindClick(toggleBtn, function()
 						clearFarmActiveState()
 						setStatusText("Waiting character...")
 					end
-					renderStatusPanel()
+					app.renderStatusPanel()
 				end)
 				if not okTick then setStatusText("Loop recover: " .. tostring(errTick):sub(1, 32)) end
 				task.wait(0.35)
@@ -2138,30 +2101,30 @@ bindClick(toggleBtn, function()
 	else
 		scanBatchState.reset()
 		updateFarmDurationTracker()
-		toggleBtn.Text, toggleBtn.BackgroundColor3 = "FARM: OFF", Color3.fromRGB(175, 45, 45)
+		ui.toggleBtn.Text, ui.toggleBtn.BackgroundColor3 = "FARM: OFF", Color3.fromRGB(175, 45, 45)
 		clearFarmActiveState(); setStatusText("Status: Idle")
 	end
 end)
 
 if player.Character then hookCharacterLifecycle(player.Character) end
 
-table.insert(connections, Workspace:GetAttributeChangedSignal("PvP"):Connect(function()
+table.insert(collections.connections, Workspace:GetAttributeChangedSignal("PvP"):Connect(function()
 	if not state.closed then logPvpStatusIfChanged(true) end
 end))
 
-table.insert(connections, player.CharacterAdded:Connect(function(newChar)
-	table.clear(savedCharCollide); scanBatchState.reset(); resetFarmRuntimeStates(); hookCharacterLifecycle(newChar); logPvpStatusIfChanged(true)
+table.insert(collections.connections, player.CharacterAdded:Connect(function(newChar)
+	table.clear(collections.savedCharCollide); scanBatchState.reset(); resetFarmRuntimeStates(); hookCharacterLifecycle(newChar); logPvpStatusIfChanged(true)
 end))
 
-table.insert(connections, Workspace.DescendantAdded:Connect(function(desc)
+table.insert(collections.connections, Workspace.DescendantAdded:Connect(function(desc)
 	if state.closed then return end
 	if desc:IsA("Humanoid") then
 		local enemyModel = (desc.Parent and desc.Parent:IsA("Model")) and desc.Parent or findEnemyModelAncestor(desc)
-		if enemyModel and enemyModel ~= player.Character and not Players:GetPlayerFromCharacter(enemyModel) and not isExcludedTarget(enemyModel, desc) then trackedHumanoids[enemyModel] = desc end
+		if enemyModel and enemyModel ~= player.Character and not Players:GetPlayerFromCharacter(enemyModel) and not isExcludedTarget(enemyModel, desc) then collections.trackedHumanoids[enemyModel] = desc end
 	elseif desc:IsA("Model") then registerPotentialEnemy(desc) end
 end))
 
-table.insert(connections, RunService.Heartbeat:Connect(function()
+table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 	if state.closed then return end
 	if state.running then updateFarmDurationTracker() end
 	logPvpStatusIfChanged(false)
@@ -2182,11 +2145,11 @@ table.insert(connections, RunService.Heartbeat:Connect(function()
 		local locName = getCurrentLocationName(hrp)
 		if locName and locName ~= state.lastLocName then
 			state.lastLocName = locName
-			if not spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) then
+			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) then
 				if hasKeyword(tostring(locName):lower(), KEYWORDS.durgaArea) then
 					lockDurgaReachedPermanent()
 					if state.pvpStatus == "ON" then state.durgaDefeatedPvpOn = true end
-				elseif not bathariDurgaDefeated and hasKeyword(tostring(locName):lower(), KEYWORDS.lawangKoriArea) then
+				elseif not state.bathariDurgaDefeated and hasKeyword(tostring(locName):lower(), KEYWORDS.lawangKoriArea) then
 					lockLawangKoriReached()
 				end
 			end
@@ -2200,14 +2163,14 @@ table.insert(connections, RunService.Heartbeat:Connect(function()
 		local activeHum = state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)
 		if activeHum and activeHum.Health > 0 then
 			updateHeightForTarget(state.activeModel)
-			if activeMode == "dungeon hijau" then
+			if state.mode == "dungeon hijau" then
 				teleportToLocation(hrp, state.activePart.Position)
 			else
 				hoverAbove(hrp, state.activePart)
 			end
 		else
 			checkAndMarkBathariDurgaDefeated(hrp, state.activeModel)
-			if not bathariDurgaDefeated and (activeMode == "dungeon hijau" or state.checkingBridgeId ~= nil) and state.activePart and state.activePart.Parent then
+			if not state.bathariDurgaDefeated and (state.mode == "dungeon hijau" or state.checkingBridgeId ~= nil) and state.activePart and state.activePart.Parent then
 				holdCharacterAtWitchOnDefeat(hrp, state.activePart.Position)
 			end
 			state.activeModel, state.activePart, state.lastEnemyCache = nil, nil, 0
@@ -2216,7 +2179,7 @@ table.insert(connections, RunService.Heartbeat:Connect(function()
 	else
 		state.activeModel, state.activePart = nil, nil
 		updateHeightForTarget(nil)
-		if not bathariDurgaDefeated then
+		if not state.bathariDurgaDefeated then
 			updateWitchGateHold(hrp)
 		else
 			releaseWitchGateAnchor(hrp)
@@ -2227,7 +2190,7 @@ end))
 --------------------------------------------------------------------------------
 -- 14. CONSOLE LOG: KOORDINAT, STAGE / TINGKAT & SCAN MUSUH STAGE 1 / TINGKAT 1
 --------------------------------------------------------------------------------
-local function extractStageOrTingkatFromText(raw)
+function logState.extractStageOrTingkatFromText(raw)
 	if type(raw) ~= "string" then return nil end
 	local clean = raw:gsub("^%s+", ""):gsub("%s+$", "")
 	if clean == "" or string.find(clean:lower(), "level", 1, true) then return nil end
@@ -2239,56 +2202,43 @@ local function extractStageOrTingkatFromText(raw)
 	return nil
 end
 
-local logState = {
-	pos = { lastPos = nil, lastPrint = 0, moveThreshold = 2.0, minInterval = 1.0, noCharLogged = false },
-	stage = { lastSignature = nil, lastPoll = 0 },
-	scanStage1 = { lastSignature = nil, lastPrint = 0, cooldown = 2.0 },
-}
-
-logPlayerCoordinateToConsole = function(force)
+function logState.logPlayerCoordinate(force)
 	if state.closed then return end
 	local now = os.clock()
-	if not force and (now - posLogState.lastPrint) < posLogState.minInterval then return end
+	if not force and (now - logState.pos.lastPrint) < logState.pos.minInterval then return end
 
-	local plr = player or Players.LocalPlayer
-	local char = plr and plr.Character
+	local char = player and player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp or not hrp:IsA("BasePart") then
-		if not posLogState.noCharLogged then
-			posLogState.noCharLogged = true
+		if not logState.pos.noCharLogged then
+			logState.pos.noCharLogged = true
 			pcall(function() print("[BUTO][POS] Menunggu karakter / HumanoidRootPart...") end)
 		end
 		return
 	end
 
-	posLogState.noCharLogged = false
+	logState.pos.noCharLogged = false
 	local pos = hrp.Position
-	local movedEnough = (not posLogState.lastPos) or ((pos - posLogState.lastPos).Magnitude >= posLogState.moveThreshold)
+	local movedEnough = (not logState.pos.lastPos) or ((pos - logState.pos.lastPos).Magnitude >= logState.pos.moveThreshold)
 	if not force and not movedEnough then return end
 
-	posLogState.lastPos = pos
-	posLogState.lastPrint = now
+	logState.pos.lastPos = pos
+	logState.pos.lastPrint = now
 
-	local locName = (getCurrentLocationName and getCurrentLocationName(hrp)) or state.lastLocName or "-"
+	local locName = getCurrentLocationName(hrp) or state.lastLocName or "-"
 	pcall(function()
 		print(string.format(
 			"[BUTO][POS] X: %.1f | Y: %.1f | Z: %.1f | Zona: %s | DurgaKalah: %s",
-			pos.X, pos.Y, pos.Z, tostring(locName), tostring(bathariDurgaDefeated)
+			pos.X, pos.Y, pos.Z, tostring(locName), tostring(state.bathariDurgaDefeated)
 		))
 	end)
 end
 
-local function detectCurrentStageOrTingkat()
+function logState.detectCurrentStageOrTingkat()
 	local char = player and player.Character or nil
 	local stageLabel, sourceLabel = nil, nil
 
-	local attrContainers = {
-		{ obj = Workspace, tag = "Workspace" },
-		{ obj = player, tag = "Player" },
-		{ obj = char, tag = "Character" },
-	}
-	for _, entry in ipairs(attrContainers) do
-		local obj = entry.obj
+	for _, obj in ipairs({ Workspace, player, char }) do
 		if obj and typeof(obj) == "Instance" then
 			local okAttr, attrs = pcall(function() return obj:GetAttributes() end)
 			if okAttr and type(attrs) == "table" then
@@ -2302,13 +2252,13 @@ local function detectCurrentStageOrTingkat()
 					) then
 						local valStr = tostring(attrVal)
 						if valStr ~= "" then
-							local parsed = extractStageOrTingkatFromText(valStr)
+							local parsed = logState.extractStageOrTingkatFromText(valStr)
 							if parsed then stageLabel = parsed
 							elseif string.find(aLow, "tingkat", 1, true) then stageLabel = "Tingkat " .. valStr
 							elseif string.find(aLow, "tahap", 1, true) then stageLabel = "Tahap " .. valStr
 							elseif string.find(aLow, "wave", 1, true) then stageLabel = "Wave " .. valStr
 							else stageLabel = "Stage " .. valStr end
-							sourceLabel = "Attr:" .. entry.tag .. "." .. tostring(attrName)
+							sourceLabel = "Attr:" .. obj.Name .. "." .. tostring(attrName)
 							break
 						end
 					end
@@ -2323,7 +2273,7 @@ local function detectCurrentStageOrTingkat()
 		if okGui and type(descList) == "table" then
 			for _, desc in ipairs(descList) do
 				if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible then
-					local parsed = extractStageOrTingkatFromText(desc.Text)
+					local parsed = logState.extractStageOrTingkatFromText(desc.Text)
 					if parsed then
 						stageLabel, sourceLabel = parsed, "GUI:" .. desc.Name
 						break
@@ -2334,7 +2284,7 @@ local function detectCurrentStageOrTingkat()
 	end
 
 	if not stageLabel then
-		if bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then
+		if state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then
 			stageLabel, sourceLabel = "Tingkat Puncak (Gapura Bathari Durga)", "Zona:Durga"
 		elseif FIXED_BRIDGES.lawangKoriReached then
 			stageLabel, sourceLabel = "Tingkat Lawang Kori", "Zona:LawangKori"
@@ -2342,7 +2292,7 @@ local function detectCurrentStageOrTingkat()
 			stageLabel, sourceLabel = "Tingkat Jembatan 1", "Jembatan:1"
 		elseif state.checkingBridgeId == 2 then
 			stageLabel, sourceLabel = "Tingkat Jembatan 2", "Jembatan:2"
-		elseif activeMode == "dungeon hijau" then
+		elseif state.mode == "dungeon hijau" then
 			stageLabel, sourceLabel = "Stage Dungeon Hijau", "Mode:DungeonHijau"
 		else
 			stageLabel, sourceLabel = "Stage Area Tengah", "Mode:Tengah"
@@ -2352,28 +2302,28 @@ local function detectCurrentStageOrTingkat()
 	return stageLabel, sourceLabel
 end
 
-logStageOrTingkatToConsole = function(force)
+function logState.logStageOrTingkat(force)
 	if state.closed then return end
 	local now = os.clock()
-	if not force and (now - stageLogState.lastPoll) < 1.0 then return end
-	stageLogState.lastPoll = now
+	if not force and (now - logState.stage.lastPoll) < 1.0 then return end
+	logState.stage.lastPoll = now
 
-	local okDet, stageName, src = pcall(detectCurrentStageOrTingkat)
+	local okDet, stageName, src = pcall(logState.detectCurrentStageOrTingkat)
 	if not okDet then return end
 
 	local sisaMusuh = getRemainingDungeonEnemiesFromGui()
 	local sisaInfo = sisaMusuh and (" | Sisa Musuh: " .. tostring(sisaMusuh)) or ""
-	local sig = tostring(stageName) .. "|" .. tostring(src) .. "|" .. tostring(sisaMusuh) .. "|" .. tostring(bathariDurgaDefeated)
+	local sig = tostring(stageName) .. "|" .. tostring(src) .. "|" .. tostring(sisaMusuh) .. "|" .. tostring(state.bathariDurgaDefeated)
 
-	if force or sig ~= stageLogState.lastSignature then
-		stageLogState.lastSignature = sig
+	if force or sig ~= logState.stage.lastSignature then
+		logState.stage.lastSignature = sig
 		pcall(function()
-			print(string.format("[BUTO][STAGE] Posisi saat ini: %s%s (%s) | DurgaKalah:%s", tostring(stageName), sisaInfo, tostring(src), tostring(bathariDurgaDefeated)))
+			print(string.format("[BUTO][STAGE] Posisi saat ini: %s%s (%s) | DurgaKalah:%s", tostring(stageName), sisaInfo, tostring(src), tostring(state.bathariDurgaDefeated)))
 		end)
 	end
 end
 
-local function isStage1OrTingkat1()
+function logState.isStage1OrTingkat1()
 	local char = player and player.Character or nil
 	for _, obj in ipairs({ Workspace, player, char }) do
 		if obj and typeof(obj) == "Instance" then
@@ -2397,40 +2347,40 @@ local function isStage1OrTingkat1()
 	if playerGui then
 		local okGui, desc = pcall(function() return playerGui:GetDescendants() end)
 		if okGui and type(desc) == "table" then
-			for _, ui in ipairs(desc) do
-				if (ui:IsA("TextLabel") or ui:IsA("TextButton")) and ui.Visible then
-					local tLow = tostring(ui.Text or ""):lower()
+			for _, uiObj in ipairs(desc) do
+				if (uiObj:IsA("TextLabel") or uiObj:IsA("TextButton")) and uiObj.Visible then
+					local tLow = tostring(uiObj.Text or ""):lower()
 					if not string.find(tLow, "level", 1, true) and (
 						string.find(tLow, "stage 1", 1, true) or string.find(tLow, "stage: 1", 1, true)
 						or string.find(tLow, "tingkat 1", 1, true) or string.find(tLow, "tingkat: 1", 1, true)
 						or string.find(tLow, "tahap 1", 1, true) or string.find(tLow, "wave 1", 1, true)
 					) then
-						return true, "GUI:" .. ui.Name
+						return true, "GUI:" .. uiObj.Name
 					end
 				end
 			end
 		end
 	end
 
-	if activeMode == "dungeon hijau" or activeMode == "tengah" then
-		return true, "Mode:" .. tostring(activeMode)
+	if state.mode == "dungeon hijau" or state.mode == "tengah" then
+		return true, "Mode:" .. tostring(state.mode)
 	end
 	return false, "Bukan Stage 1 / Tingkat 1"
 end
 
-scanEnemiesInStage1 = function(force)
+function logState.scanEnemiesInStage1(force)
 	if state.closed then return end
 	local now = os.clock()
-	if not force and (now - scanStage1State.lastPrint) < scanStage1State.cooldown then return end
+	if not force and (now - logState.scanStage1.lastPrint) < logState.scanStage1.cooldown then return end
 
-	local isS1, reason = isStage1OrTingkat1()
+	local isS1, reason = logState.isStage1OrTingkat1()
 	if not isS1 then return end
 
 	local myChar = player and player.Character or nil
 	local hrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	local found = {}
 
-	for _, item in ipairs(collectAllAliveEnemyLocations()) do
+	for _, item in ipairs(app.collectAllAliveEnemyLocations()) do
 		local distText = hrp and string.format(" | Jarak: %.0f stud", (hrp.Position - item.pos).Magnitude) or ""
 		local parentName = (item.model.Parent and item.model.Parent.Name) or "Workspace"
 		table.insert(found, {
@@ -2440,10 +2390,10 @@ scanEnemiesInStage1 = function(force)
 		})
 	end
 
-	scanStage1State.lastPrint = now
+	logState.scanStage1.lastPrint = now
 	local sig = reason .. "|Count:" .. tostring(#found) .. (#found > 0 and ("|" .. found[1].name .. "|" .. found[1].loc) or "")
-	if force or sig ~= scanStage1State.lastSignature then
-		scanStage1State.lastSignature = sig
+	if force or sig ~= logState.scanStage1.lastSignature then
+		logState.scanStage1.lastSignature = sig
 		pcall(function()
 			print(string.format("[BUTO][SCAN STAGE 1] Ditemukan %d musuh hidup (%s)", #found, tostring(reason)))
 			for idx, entry in ipairs(found) do
@@ -2459,23 +2409,23 @@ end
 task.spawn(scanWorkspaceForEnemies)
 
 xpcall(function()
-	syncMenuTabsUI(); loadConfigsFromStorage(); activeMode = "tengah"; syncMenuTabsUI()
-	refreshConfigListUI(); collapseAllSubMenus(); hookRewardListeners(); refreshHistoryMenuUI()
-	logPvpStatusIfChanged(true); renderStatusPanel(); syncMainMenuHeight(); centerMainMenu()
-	logPlayerCoordinateToConsole(true)
-	logStageOrTingkatToConsole(true)
-	scanEnemiesInStage1(true)
+	syncMenuTabsUI(); loadConfigsFromStorage(); state.mode = "tengah"; syncMenuTabsUI()
+	app.refreshConfigListUI(); collapseAllSubMenus(); hookRewardListeners(); app.refreshHistoryMenuUI()
+	logPvpStatusIfChanged(true); app.renderStatusPanel(); app.syncMainMenuHeight(); centerMainMenu()
+	logState.logPlayerCoordinate(true)
+	logState.logStageOrTingkat(true)
+	logState.scanEnemiesInStage1(true)
 
 	pcall(function()
-		Workspace.AttributeChanged:Connect(function() if not state.closed then logStageOrTingkatToConsole(false) end end)
-		player.AttributeChanged:Connect(function() if not state.closed then logStageOrTingkatToConsole(false) end end)
+		Workspace.AttributeChanged:Connect(function() if not state.closed then logState.logStageOrTingkat(false) end end)
+		player.AttributeChanged:Connect(function() if not state.closed then logState.logStageOrTingkat(false) end end)
 	end)
 
 	task.spawn(function()
 		while not state.closed do
-			logPlayerCoordinateToConsole(false)
-			logStageOrTingkatToConsole(false)
-			scanEnemiesInStage1(false)
+			logState.logPlayerCoordinate(false)
+			logState.logStageOrTingkat(false)
+			logState.scanEnemiesInStage1(false)
 			task.wait(1.0)
 		end
 	end)
