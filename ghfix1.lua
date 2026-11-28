@@ -2074,10 +2074,19 @@ xpcall(function()
 	logPvpStatusIfChanged(true); app.renderStatusPanel(); app.syncMainMenuHeight(); centerMainMenu()
 	logPlayerCoordinate(true); logStage(true); logScanStage1(true)
 
-	pcall(function()
-		Workspace.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage, state.cachedGuiS1 = nil, nil; logStage(false) end end)
-		player.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage, state.cachedGuiS1 = nil, nil; logStage(false) end)
-	end)
+	local function onTrackedAttributeChanged()
+	if state.closed then
+		return
+	end
+	state.cachedGuiStage = nil
+	state.cachedGuiS1 = nil
+	logStage(false)
+end
+
+pcall(function()
+	table.insert(collections.connections, Workspace.AttributeChanged:Connect(onTrackedAttributeChanged))
+	table.insert(collections.connections, player.AttributeChanged:Connect(onTrackedAttributeChanged))
+end)
 
 	task.spawn(function()
 		while not state.closed do
