@@ -2227,6 +2227,17 @@ end))
 --------------------------------------------------------------------------------
 -- 14. CONSOLE LOG: KOORDINAT, STAGE / TINGKAT & SCAN MUSUH STAGE 1 / TINGKAT 1
 --------------------------------------------------------------------------------
+local function extractStageOrTingkatFromText(raw)
+	if type(raw) ~= "string" then return nil end
+	local clean = raw:gsub("^%s+", ""):gsub("%s+$", "")
+	if clean == "" or string.find(clean:lower(), "level", 1, true) then return nil end
+	for _, prefix in ipairs({ "Stage", "Tingkat", "Tahap", "Wave" }) do
+		local pat = "[" .. prefix:sub(1, 1):lower() .. prefix:sub(1, 1):upper() .. "]" .. prefix:sub(2) .. "%s*[:#%-]?%s*[%w%s%-]+"
+		local m = string.match(clean, pat)
+		if m then return m:gsub("%s+$", "") end
+	end
+	return nil
+end
 local posLogState = { lastPos = nil, lastPrint = 0, moveThreshold = 2.0, minInterval = 1.0, noCharLogged = false }
 local stageLogState = { lastSignature = nil, lastPoll = 0 }
 local scanStage1State = { lastSignature = nil, lastPrint = 0, cooldown = 2.0 }
@@ -2262,18 +2273,6 @@ logPlayerCoordinateToConsole = function(force)
 			pos.X, pos.Y, pos.Z, tostring(locName), tostring(bathariDurgaDefeated)
 		))
 	end)
-end
-
-local function extractStageOrTingkatFromText(raw)
-	if type(raw) ~= "string" then return nil end
-	local clean = raw:gsub("^%s+", ""):gsub("%s+$", "")
-	if clean == "" or string.find(clean:lower(), "level", 1, true) then return nil end
-	for _, prefix in ipairs({ "Stage", "Tingkat", "Tahap", "Wave" }) do
-		local pat = "[" .. prefix:sub(1, 1):lower() .. prefix:sub(1, 1):upper() .. "]" .. prefix:sub(2) .. "%s*[:#%-]?%s*[%w%s%-]+"
-		local m = string.match(clean, pat)
-		if m then return m:gsub("%s+$", "") end
-	end
-	return nil
 end
 
 local function detectCurrentStageOrTingkat()
