@@ -1503,49 +1503,6 @@ collectAllAliveEnemyLocations = function()
 	return list
 end
 
-local function getDungeonHijauLocationTeleport(myPos)
-	local candidates = collectAllAliveEnemyLocations()
-	if #candidates == 0 then
-		return nil, math.huge, nil, nil
-	end
-
-	if state.activeModel and state.activeModel.Parent then
-		for _, item in ipairs(candidates) do
-			if item.model == state.activeModel and item.hum.Health > 0 and item.root and item.root.Parent then
-				local d = myPos and (myPos - item.pos).Magnitude or 0
-				return item.model, d, item.root, item.pos
-			end
-		end
-	end
-
-	local b1Pos = FIXED_BRIDGES[1] and FIXED_BRIDGES[1].pos
-	local b1Locked = (not bathariDurgaDefeated) and (not state.bridge1Stopped) and b1Pos and hasEnemyNearBridge1()
-	local filtered = {}
-	if b1Locked and b1Pos then
-		for _, item in ipairs(candidates) do
-			if (item.pos - b1Pos).Magnitude <= JEMBATAN_1_LOCK_RADIUS then
-				table.insert(filtered, item)
-			end
-		end
-	end
-	local pool = (#filtered > 0) and filtered or candidates
-
-	local bestS, bestAny = nil, nil
-	for _, item in ipairs(pool) do
-		local d = myPos and (myPos - item.pos).Magnitude or 0
-		local nLow = item.name:lower()
-		if cfg.prioSrigala and isSrigalaTarget(nLow) and (not bestS or d < bestS.dist) then
-			bestS = { model = item.model, dist = d, root = item.root, pos = item.pos }
-		end
-		if not bestAny or d < bestAny.dist then
-			bestAny = { model = item.model, dist = d, root = item.root, pos = item.pos }
-		end
-	end
-
-	local chosen = bestS or bestAny
-	return chosen.model, chosen.dist, chosen.root, chosen.pos
-end
-
 local function teleportToLocation(hrp, targetPos)
 	if state.closed or not hrp or not hrp.Parent or typeof(targetPos) ~= "Vector3" then return end
 	releaseWitchGateAnchor(hrp)
