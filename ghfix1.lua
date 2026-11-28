@@ -2238,9 +2238,12 @@ local function extractStageOrTingkatFromText(raw)
 	end
 	return nil
 end
-local posLogState = { lastPos = nil, lastPrint = 0, moveThreshold = 2.0, minInterval = 1.0, noCharLogged = false }
-local stageLogState = { lastSignature = nil, lastPoll = 0 }
-local scanStage1State = { lastSignature = nil, lastPrint = 0, cooldown = 2.0 }
+
+local logState = {
+	pos = { lastPos = nil, lastPrint = 0, moveThreshold = 2.0, minInterval = 1.0, noCharLogged = false },
+	stage = { lastSignature = nil, lastPoll = 0 },
+	scanStage1 = { lastSignature = nil, lastPrint = 0, cooldown = 2.0 },
+}
 
 logPlayerCoordinateToConsole = function(force)
 	if state.closed then return end
