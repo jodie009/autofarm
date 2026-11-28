@@ -4,10 +4,9 @@ pcall(function() print("[BUTO] Memulai skrip penuh (Fix DurgaKalah Stuck True & 
 --------------------------------------------------------------------------------
 -- 1. SERVICES & CORE REFERENCES
 --------------------------------------------------------------------------------
-local Players, Workspace, Lighting, UIS, RunService, HttpService, ReplicatedStorage =
+local Players, Workspace, Lighting, RunService, HttpService, ReplicatedStorage =
 	game:GetService("Players"), game:GetService("Workspace"), game:GetService("Lighting"),
-	game:GetService("UserInputService"), game:GetService("RunService"), game:GetService("HttpService"),
-	game:GetService("ReplicatedStorage")
+	game:GetService("RunService"), game:GetService("HttpService"), game:GetService("ReplicatedStorage")
 
 local _, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
 local _, VirtualUser = pcall(function() return game:GetService("VirtualUser") end)
@@ -86,6 +85,12 @@ local state = {
 	pendingRewardCandidate = nil,
 	pendingRewardObj = nil,
 	pendingRewardToken = 0,
+	lastAliveLocCacheClock = 0,
+	cachedAliveLocs = {},
+	lastGuiStagePoll = 0,
+	cachedGuiStage = nil,
+	cachedGuiS1 = nil,
+	collisionDisabledActive = false,
 }
 
 local fps = {
@@ -556,14 +561,12 @@ local function handleBridge1Stuck15s(hrp)
 		state.triggeringBridge = false
 		state.emptyWaitStart = nil
 		local dest = BRIDGE1_STUCK_WARP_POS + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0)
-		pcall(function()
-			hrp.Anchored = false
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			hrp.CFrame = CFrame.new(dest)
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-		end)
+		hrp.Anchored = false
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.CFrame = CFrame.new(dest)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
 		setStatusText(string.format("Terdiam 15d di Jembatan 1 -> TP (%.1f, %.1f, %.1f)", BRIDGE1_STUCK_WARP_POS.X, BRIDGE1_STUCK_WARP_POS.Y, BRIDGE1_STUCK_WARP_POS.Z))
 		pcall(function()
 			print(string.format("[BUTO][BRIDGE1-STUCK] Terdiam 15 detik di Jembatan 1 -> Teleport ke X: %.1f | Y: %.1f | Z: %.1f", BRIDGE1_STUCK_WARP_POS.X, BRIDGE1_STUCK_WARP_POS.Y, BRIDGE1_STUCK_WARP_POS.Z))
@@ -625,7 +628,14 @@ end
 local function findAliveDurgaModelNear(hrp, maxDist)
 	local myPos = (hrp and hrp.Parent) and hrp.Position or nil
 	local limit = maxDist or 600
-	for _, child in ipairs(Workspace:GetDescendants()) do
+	for _, entry in ipairs(collections.cachedEnemyEntries) do
+		if entry.isDurga and entry.model and entry.model.Parent and entry.hum and entry.hum.Health > 0 and entry.root then
+			if not myPos or (myPos - entry.root.Position).Magnitude <= limit then
+				return entry.model, entry.root, entry.hum
+			end
+		end
+	end
+	for _, child in ipairs(Workspace:GetChildren()) do
 		if child:IsA("Model") and child ~= player.Character and hasKeyword(child.Name:lower(), KEYWORDS.durgaArea) then
 			local hum = child:FindFirstChildOfClass("Humanoid") or child:FindFirstChildWhichIsA("Humanoid", true)
 			if hum and hum.Health > 0 then
@@ -927,19 +937,15 @@ local function hideVisualPart(inst, hideFull)
 	if fps.veg[inst] == nil then
 		fps.veg[inst] = { localMod = inst.LocalTransparencyModifier, canCollide = inst.CanCollide, castShadow = inst.CastShadow, transparency = inst.Transparency }
 	end
-	pcall(function()
-		inst.CastShadow = false
-		if hideFull then inst.LocalTransparencyModifier, inst.Transparency, inst.CanCollide = 1, 1, false end
-	end)
+	inst.CastShadow = false
+	if hideFull then inst.LocalTransparencyModifier, inst.Transparency, inst.CanCollide = 1, 1, false end
 end
 
 local function simplifyPartMaterial(inst)
 	if not inst or not inst.Parent or not inst:IsA("BasePart") or isProtectedGameplayObject(inst) then return end
 	if fps.mats[inst] == nil then fps.mats[inst] = { material = inst.Material, reflectance = inst.Reflectance, castShadow = inst.CastShadow } end
-	pcall(function()
-		inst.CastShadow, inst.Reflectance = false, 0
-		if inst.Material ~= Enum.Material.SmoothPlastic and inst.Material ~= Enum.Material.Neon then inst.Material = Enum.Material.SmoothPlastic end
-	end)
+	inst.CastShadow, inst.Reflectance = false, 0
+	if inst.Material ~= Enum.Material.SmoothPlastic and inst.Material ~= Enum.Material.Neon then inst.Material = Enum.Material.SmoothPlastic end
 end
 
 local function applyTerrainBoost(enabled)
@@ -947,15 +953,13 @@ local function applyTerrainBoost(enabled)
 	if not terrain then return end
 	if enabled then
 		if fps.origTerrainDeco == nil then
-			pcall(function() fps.origTerrainDeco, fps.origWaterWave, fps.origWaterRefl = terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance end)
+			fps.origTerrainDeco, fps.origWaterWave, fps.origWaterRefl = terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance
 		end
-		pcall(function() terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance = false, 0, 0 end)
+		terrain.Decoration, terrain.WaterWaveSize, terrain.WaterReflectance = false, 0, 0
 	else
-		pcall(function()
-			if fps.origTerrainDeco ~= nil then terrain.Decoration = fps.origTerrainDeco end
-			if fps.origWaterWave ~= nil then terrain.WaterWaveSize = fps.origWaterWave end
-			if fps.origWaterRefl ~= nil then terrain.WaterReflectance = fps.origWaterRefl end
-		end)
+		if fps.origTerrainDeco ~= nil then terrain.Decoration = fps.origTerrainDeco end
+		if fps.origWaterWave ~= nil then terrain.WaterWaveSize = fps.origWaterWave end
+		if fps.origWaterRefl ~= nil then terrain.WaterReflectance = fps.origWaterRefl end
 	end
 end
 
@@ -963,16 +967,16 @@ local function optimizeVisualInstance(inst)
 	if not inst or not inst.Parent or inst:IsDescendantOf(ui.gui) then return end
 	if inst:IsA("Atmosphere") then
 		if fps.effects[inst] == nil then fps.effects[inst] = { kind = "atmosphere", density = inst.Density } end
-		pcall(function() inst.Density = 0 end)
+		inst.Density = 0
 	elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Fire") or inst:IsA("Smoke") or inst:IsA("Sparkles") or inst:IsA("SelectionBox") or inst:IsA("Highlight") or inst:IsA("PostEffect") or inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
 		if fps.effects[inst] == nil then fps.effects[inst] = { kind = "enabled", enabled = inst.Enabled } end
-		pcall(function() inst.Enabled = false end)
+		inst.Enabled = false
 	elseif (inst:IsA("BillboardGui") or inst:IsA("SurfaceGui")) and not isProtectedGameplayObject(inst) then
 		if fps.effects[inst] == nil then fps.effects[inst] = { kind = "enabled", enabled = inst.Enabled } end
-		pcall(function() inst.Enabled = false end)
+		inst.Enabled = false
 	elseif (inst:IsA("Decal") or inst:IsA("Texture")) and not isProtectedGameplayObject(inst) then
 		if fps.effects[inst] == nil then fps.effects[inst] = { kind = "tex", transparency = inst.Transparency } end
-		pcall(function() inst.Transparency = 1 end)
+		inst.Transparency = 1
 	elseif inst:IsA("SpecialMesh") or inst:IsA("MeshPart") then
 		if isVegetationOrUselessVisualPart(inst) then hideVisualPart(inst, true) elseif inst:IsA("MeshPart") then simplifyPartMaterial(inst) end
 	elseif inst:IsA("BasePart") then
@@ -986,10 +990,10 @@ local function startFpsQueueWorker()
 	task.spawn(function()
 		while fps.enabled and not state.closed do
 			local count = 0
-			while fps.enabled and not state.closed and fps.queueIdx <= #fps.queue and count < 40 do
+			while fps.enabled and not state.closed and fps.queueIdx <= #fps.queue and count < 60 do
 				local item = fps.queue[fps.queueIdx]
 				fps.queue[fps.queueIdx], fps.queueIdx, count = nil, fps.queueIdx + 1, count + 1
-				if item then optimizeVisualInstance(item) end
+				if item then pcall(optimizeVisualInstance, item) end
 			end
 			if fps.queueIdx > #fps.queue then table.clear(fps.queue); fps.queueIdx, fps.workerRunning = 1, false; break end
 			RunService.Heartbeat:Wait()
@@ -1006,7 +1010,7 @@ local function enqueueFpsRoot(root)
 		for i = 1, #descList do
 			if not fps.enabled or state.closed then return end
 			fps.queue[#fps.queue + 1] = descList[i]
-			if i % 400 == 0 then task.wait() end
+			if i % 600 == 0 then task.wait() end
 		end
 		startFpsQueueWorker()
 	end)
@@ -1164,15 +1168,18 @@ end
 local function setCharacterCollisionForFarm(char, disableCollide)
 	if not char then return end
 	if disableCollide then
+		if state.collisionDisabledActive then return end
+		state.collisionDisabledActive = true
 		for _, part in ipairs(char:GetDescendants()) do
 			if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
 				if collections.savedCharCollide[part] == nil then collections.savedCharCollide[part] = part.CanCollide end
-				pcall(function() part.CanCollide = false end)
+				part.CanCollide = false
 			end
 		end
 	else
+		state.collisionDisabledActive = false
 		for part, origCollide in pairs(collections.savedCharCollide) do
-			if part and part.Parent and part:IsA("BasePart") then pcall(function() part.CanCollide = origCollide end) end
+			if part and part.Parent and part:IsA("BasePart") then part.CanCollide = origCollide end
 			collections.savedCharCollide[part] = nil
 		end
 	end
@@ -1180,7 +1187,7 @@ end
 
 local function releaseWitchGateAnchor(hrp)
 	if hrp and hrp.Parent then
-		pcall(function() hrp.Anchored = false end)
+		hrp.Anchored = false
 	end
 end
 
@@ -1188,22 +1195,20 @@ local function holdCharacterAtWitchOnDefeat(hrp, witchPos)
 	if state.closed or not hrp or not hrp.Parent or typeof(witchPos) ~= "Vector3" then return end
 	local holdPos = witchPos + Vector3.new(0, tonumber(cfg.height) or 9, 0)
 	state.witchGateHoldUntil = os.clock() + 3.0
-	pcall(function()
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.new(holdPos)
-		hrp.Anchored = true
-	end)
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.CFrame = CFrame.new(holdPos)
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.Anchored = true
 end
 
 local function updateWitchGateHold(hrp)
 	if not hrp or not hrp.Parent then return false end
 	if os.clock() < state.witchGateHoldUntil then
-		pcall(function()
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			hrp.Anchored = true
-		end)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.Anchored = true
 		return true
 	end
 	releaseWitchGateAnchor(hrp)
@@ -1259,14 +1264,12 @@ local function handleSpawnOriginRules(hrp, hum)
 	if state.preparedSafePos then
 		local dest = state.preparedSafePos
 		state.preparedSafePos = nil
-		pcall(function()
-			releaseWitchGateAnchor(hrp)
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			hrp.CFrame = CFrame.new(dest)
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-		end)
+		releaseWitchGateAnchor(hrp)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.CFrame = CFrame.new(dest)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
 		setStatusText(string.format("Di titik spawn -> Durga kalah=false, cek jembatan direset & TP aman (%.0f, %.0f, %.0f)", dest.X, dest.Y, dest.Z))
 		pcall(function()
 			print(string.format("[BUTO][SPAWN] Durga kalah=false, cek jembatan direset & TP ke titik aman (X: %.1f, Y: %.1f, Z: %.1f)", dest.X, dest.Y, dest.Z))
@@ -1280,14 +1283,17 @@ end
 
 local function stabilizeCharacterAntiFling(char, hrp, hum)
 	if state.closed or not cfg.antiFling or not char or not hrp then return end
-	pcall(function()
-		for _, child in ipairs(hrp:GetChildren()) do
-			if child:IsA("BodyVelocity") or child:IsA("BodyAngularVelocity") or child:IsA("BodyThrust") or child:IsA("LinearVelocity") or child:IsA("AngularVelocity") then child:Destroy() end
-		end
-		hrp.AssemblyLinearVelocity = clampVec3Magnitude(hrp.AssemblyLinearVelocity, cfg.maxLinearVel)
-		hrp.AssemblyAngularVelocity = clampVec3Magnitude(hrp.AssemblyAngularVelocity, cfg.maxAngularVel)
-		if hum and hum:GetState() == Enum.HumanoidStateType.FallingDown then hum:ChangeState(Enum.HumanoidStateType.Running) end
-	end)
+	local lv = hrp.AssemblyLinearVelocity
+	local av = hrp.AssemblyAngularVelocity
+	if lv.Magnitude > cfg.maxLinearVel then
+		hrp.AssemblyLinearVelocity = lv.Unit * cfg.maxLinearVel
+	end
+	if av.Magnitude > cfg.maxAngularVel then
+		hrp.AssemblyAngularVelocity = av.Unit * cfg.maxAngularVel
+	end
+	if hum and hum:GetState() == Enum.HumanoidStateType.FallingDown then
+		hum:ChangeState(Enum.HumanoidStateType.Running)
+	end
 end
 
 local function getMyChar()
@@ -1324,7 +1330,7 @@ local function lockSlotOneWeapon(char, hum)
 	if not char or not hum then return nil end
 	local bp = player:FindFirstChild("Backpack")
 	for _, item in ipairs(char:GetChildren()) do
-		if item:IsA("Tool") and isBowOrArrowTool(item) and bp then pcall(function() item.Parent = bp end) end
+		if item:IsA("Tool") and isBowOrArrowTool(item) and bp then item.Parent = bp end
 	end
 	local currentTool = char:FindFirstChildOfClass("Tool")
 	if currentTool and not isBowOrArrowTool(currentTool) and state.lockedSlot1 ~= nil and currentTool.Name ~= state.lockedSlot1 then
@@ -1347,8 +1353,8 @@ local function lockSlotOneWeapon(char, hum)
 	if targetTool then
 		setActiveWeaponChoice(targetTool)
 		if currentTool ~= targetTool then
-			if currentTool and bp then pcall(function() currentTool.Parent = bp end) end
-			pcall(function() hum:EquipTool(targetTool) end)
+			if currentTool and bp then currentTool.Parent = bp end
+			hum:EquipTool(targetTool)
 			pressSlotOneKey()
 		end
 		return char:FindFirstChildOfClass("Tool") or targetTool
@@ -1418,7 +1424,7 @@ local function restoreExpandedHitboxes()
 	state.lastExpandedModel = nil
 	for part, origSize in pairs(collections.expandedPartsCache) do
 		if part and part.Parent and part:IsA("BasePart") and typeof(origSize) == "Vector3" then
-			pcall(function() part.Size, part.Transparency = origSize, 1 end)
+			part.Size, part.Transparency = origSize, 1
 		end
 		collections.expandedPartsCache[part] = nil
 	end
@@ -1429,7 +1435,7 @@ local function applyEnemyHitboxExpansion(targetModel)
 	local hrp = targetModel:FindFirstChild("HumanoidRootPart") or targetModel:FindFirstChild("HumanoidRootPart", true)
 	if not hrp or not hrp:IsA("BasePart") or (state.lastExpandedModel == targetModel and collections.expandedPartsCache[hrp] ~= nil) then return end
 	if collections.expandedPartsCache[hrp] == nil then collections.expandedPartsCache[hrp] = hrp.Size end
-	pcall(function() hrp.Size, hrp.CanCollide, hrp.Transparency = cfg.hitboxSize, false, 1 end)
+	hrp.Size, hrp.CanCollide, hrp.Transparency = cfg.hitboxSize, false, 1
 	state.lastExpandedModel = targetModel
 end
 
@@ -1581,40 +1587,36 @@ local function refreshEnemyCache(force)
 end
 
 app.collectAllAliveEnemyLocations = function()
+	local now = os.clock()
+	if (now - state.lastAliveLocCacheClock) < 0.5 and #state.cachedAliveLocs > 0 then
+		return state.cachedAliveLocs
+	end
+	state.lastAliveLocCacheClock = now
+
 	local char = player.Character
 	local list, seen = {}, {}
-
-	local function addFromContainer(rootContainer)
-		if not rootContainer then return end
-		for _, desc in ipairs(rootContainer:GetDescendants()) do
-			if desc:IsA("Humanoid") and desc.Health > 0 then
-				local model = desc:IsA("Model") and desc or desc:FindFirstAncestorOfClass("Model")
-				if model and not seen[model] and model ~= char and not Players:GetPlayerFromCharacter(model) then
-					if not isExcludedTarget(model, desc) then
-						local root = getTargetRoot(model)
-						if root and root.Parent then
-							seen[model] = true
-							collections.trackedHumanoids[model] = desc
-							table.insert(list, {
-								model = model,
-								hum = desc,
-								root = root,
-								pos = root.Position,
-								name = model.Name,
-							})
-						end
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("Humanoid") and desc.Health > 0 then
+			local model = desc.Parent and desc.Parent:IsA("Model") and desc.Parent or desc:FindFirstAncestorOfClass("Model")
+			if model and not seen[model] and model ~= char and not Players:GetPlayerFromCharacter(model) then
+				if not isExcludedTarget(model, desc) then
+					local root = getTargetRoot(model)
+					if root and root.Parent then
+						seen[model] = true
+						collections.trackedHumanoids[model] = desc
+						table.insert(list, {
+							model = model,
+							hum = desc,
+							root = root,
+							pos = root.Position,
+							name = model.Name,
+						})
 					end
 				end
 			end
 		end
 	end
-
-	for _, obj in ipairs(Workspace:GetDescendants()) do
-		if obj.Name:lower() == "musuh" then
-			addFromContainer(obj)
-		end
-	end
-	addFromContainer(Workspace)
+	state.cachedAliveLocs = list
 	return list
 end
 
@@ -1622,13 +1624,11 @@ local function teleportToLocation(hrp, targetPos)
 	if state.closed or not hrp or not hrp.Parent or typeof(targetPos) ~= "Vector3" then return end
 	releaseWitchGateAnchor(hrp)
 	local dest = targetPos + Vector3.new(0, tonumber(cfg.height) or 9, 0)
-	pcall(function()
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.lookAt(dest, targetPos)
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-	end)
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.CFrame = CFrame.lookAt(dest, targetPos)
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
 end
 
 local function hasAnyDetectedEnemy(forceRefresh)
@@ -1650,7 +1650,7 @@ end
 local function findNearestHumanoidAroundPos(centerPos, radius)
 	if not centerPos then return nil, math.huge, nil end
 	local bestModel, bestDist, bestRoot = nil, math.huge, nil
-	for _, entry in ipairs(refreshEnemyCache(true)) do
+	for _, entry in ipairs(refreshEnemyCache(false)) do
 		if entry.model and entry.model.Parent and entry.root and entry.root.Parent and entry.hum and entry.hum.Health > 0 then
 			local distFromBridge = (entry.root.Position - centerPos).Magnitude
 			if distFromBridge <= (radius or cfg.bridgeHumRadius) and distFromBridge < bestDist then
@@ -1667,11 +1667,9 @@ end
 local function hoverAbove(hrp, targetPart)
 	if state.closed or not hrp or not targetPart then return end
 	releaseWitchGateAnchor(hrp)
-	pcall(function()
-		hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
-		hrp.CFrame = CFrame.lookAt(targetPart.Position + Vector3.new(0, tonumber(cfg.height) or 9, 0), targetPart.Position)
-		hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
-	end)
+	hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+	hrp.CFrame = CFrame.lookAt(targetPart.Position + Vector3.new(0, tonumber(cfg.height) or 9, 0), targetPart.Position)
+	hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 end
 
 local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
@@ -1695,7 +1693,7 @@ local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 		end
 	end
 
-	if hasAnyDetectedEnemy(true) and not (not state.bridge1Stopped and b1HasEnemy) then
+	if hasAnyDetectedEnemy(false) and not (not state.bridge1Stopped and b1HasEnemy) then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
 		return false
 	end
@@ -1718,11 +1716,9 @@ local function processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 		state.triggeringBridge, state.activeModel, state.activePart = true, nil, nil
 		releaseWitchGateAnchor(hrp)
 		updateHeightForTarget(nil); restoreExpandedHitboxes(); setStatusText(string.format("Menuju %s...", targetBridge.name))
-		pcall(function()
-			hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
-			hrp.CFrame = CFrame.new(targetBridge.pos + Vector3.new(0, 6, 0))
-			hum:MoveTo(targetBridge.pos + Vector3.new(2, 0, 0))
-		end)
+		hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+		hrp.CFrame = CFrame.new(targetBridge.pos + Vector3.new(0, 6, 0))
+		hum:MoveTo(targetBridge.pos + Vector3.new(2, 0, 0))
 		task.wait(0.25)
 		state.triggeringBridge = false
 		return true
@@ -1802,7 +1798,7 @@ local function handleEmptyTargetWithDelay(char, hrp, hum, tool, dodged)
 		setStatusText(string.format("Target kosong -> Tunggu %.1fd cek %s", math.max(0.1, cfg.bridgeDelay - elapsed), state.bridge1Stopped and "jembatan 2" or "jembatan"))
 		return false
 	end
-	if hasAnyDetectedEnemy(true) then state.emptyWaitStart = nil; return false end
+	if hasAnyDetectedEnemy(false) then state.emptyWaitStart = nil; return false end
 	state.emptyWaitStart = nil
 	return processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 end
@@ -1823,7 +1819,7 @@ local function resetFarmRuntimeStates()
 		local durgaDone = FIXED_BRIDGES.pasetranDurgaReached
 		state.bridge1Stopped, state.bridge2Stopped, state.checkingBridgeId = durgaDone or FIXED_BRIDGES.lawangKoriReached, durgaDone, nil
 	end
-	state.lastEnemyCache, state.lastFallbackScan = 0, 0
+	state.lastEnemyCache, state.lastFallbackScan, state.lastAliveLocCacheClock = 0, 0, 0
 	updateHeightForTarget(nil)
 end
 
@@ -2030,7 +2026,7 @@ local function hookCharacterLifecycle(newChar)
 				task.defer(function()
 					if state.closed or not state.running or not child.Parent then return end
 					local currentBp = player:FindFirstChild("Backpack") or bp
-					if currentBp and child.Parent == newChar then pcall(function() child.Parent = currentBp end) end
+					if currentBp and child.Parent == newChar then child.Parent = currentBp end
 					local hum = newChar:FindFirstChildOfClass("Humanoid")
 					if hum and hum.Health > 0 then lockSlotOneWeapon(newChar, hum) end
 				end)
@@ -2203,6 +2199,7 @@ table.insert(collections.connections, Workspace:GetAttributeChangedSignal("PvP")
 end))
 
 table.insert(collections.connections, player.CharacterAdded:Connect(function(newChar)
+	state.collisionDisabledActive = false
 	table.clear(collections.savedCharCollide); scanBatchState.reset(); resetFarmRuntimeStates(); hookCharacterLifecycle(newChar); logPvpStatusIfChanged(true)
 end))
 
@@ -2325,32 +2322,35 @@ function logState.logPlayerCoordinate(force)
 end
 
 function logState.detectCurrentStageOrTingkat()
+	local now = os.clock()
+	if (now - state.lastGuiStagePoll) < 1.0 and state.cachedGuiStage ~= nil then
+		return state.cachedGuiStage.stage, state.cachedGuiStage.src
+	end
+	state.lastGuiStagePoll = now
+
 	local char = player and player.Character or nil
 	local stageLabel, sourceLabel = nil, nil
 
 	for _, obj in ipairs({ Workspace, player, char }) do
 		if obj and typeof(obj) == "Instance" then
-			local okAttr, attrs = pcall(function() return obj:GetAttributes() end)
-			if okAttr and type(attrs) == "table" then
-				for attrName, attrVal in pairs(attrs) do
-					local aLow = tostring(attrName):lower()
-					if not string.find(aLow, "level", 1, true) and (
-						string.find(aLow, "stage", 1, true) or string.find(aLow, "tingkat", 1, true)
-						or string.find(aLow, "tahap", 1, true) or string.find(aLow, "wave", 1, true)
-						or string.find(aLow, "zone", 1, true) or string.find(aLow, "area", 1, true)
-						or string.find(aLow, "location", 1, true)
-					) then
-						local valStr = tostring(attrVal)
-						if valStr ~= "" then
-							local parsed = logState.extractStageOrTingkatFromText(valStr)
-							if parsed then stageLabel = parsed
-							elseif string.find(aLow, "tingkat", 1, true) then stageLabel = "Tingkat " .. valStr
-							elseif string.find(aLow, "tahap", 1, true) then stageLabel = "Tahap " .. valStr
-							elseif string.find(aLow, "wave", 1, true) then stageLabel = "Wave " .. valStr
-							else stageLabel = "Stage " .. valStr end
-							sourceLabel = "Attr:" .. obj.Name .. "." .. tostring(attrName)
-							break
-						end
+			for attrName, attrVal in pairs(obj:GetAttributes()) do
+				local aLow = tostring(attrName):lower()
+				if not string.find(aLow, "level", 1, true) and (
+					string.find(aLow, "stage", 1, true) or string.find(aLow, "tingkat", 1, true)
+					or string.find(aLow, "tahap", 1, true) or string.find(aLow, "wave", 1, true)
+					or string.find(aLow, "zone", 1, true) or string.find(aLow, "area", 1, true)
+					or string.find(aLow, "location", 1, true)
+				) then
+					local valStr = tostring(attrVal)
+					if valStr ~= "" then
+						local parsed = logState.extractStageOrTingkatFromText(valStr)
+						if parsed then stageLabel = parsed
+						elseif string.find(aLow, "tingkat", 1, true) then stageLabel = "Tingkat " .. valStr
+						elseif string.find(aLow, "tahap", 1, true) then stageLabel = "Tahap " .. valStr
+						elseif string.find(aLow, "wave", 1, true) then stageLabel = "Wave " .. valStr
+						else stageLabel = "Stage " .. valStr end
+						sourceLabel = "Attr:" .. obj.Name .. "." .. tostring(attrName)
+						break
 					end
 				end
 			end
@@ -2359,15 +2359,12 @@ function logState.detectCurrentStageOrTingkat()
 	end
 
 	if not stageLabel and playerGui then
-		local okGui, descList = pcall(function() return playerGui:GetDescendants() end)
-		if okGui and type(descList) == "table" then
-			for _, desc in ipairs(descList) do
-				if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible then
-					local parsed = logState.extractStageOrTingkatFromText(desc.Text)
-					if parsed then
-						stageLabel, sourceLabel = parsed, "GUI:" .. desc.Name
-						break
-					end
+		for _, desc in ipairs(playerGui:GetDescendants()) do
+			if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible then
+				local parsed = logState.extractStageOrTingkatFromText(desc.Text)
+				if parsed then
+					stageLabel, sourceLabel = parsed, "GUI:" .. desc.Name
+					break
 				end
 			end
 		end
@@ -2389,6 +2386,7 @@ function logState.detectCurrentStageOrTingkat()
 		end
 	end
 
+	state.cachedGuiStage = { stage = stageLabel, src = sourceLabel }
 	return stageLabel, sourceLabel
 end
 
@@ -2414,20 +2412,23 @@ function logState.logStageOrTingkat(force)
 end
 
 function logState.isStage1OrTingkat1()
+	local now = os.clock()
+	if state.cachedGuiS1 and (now - state.cachedGuiS1.t) < 1.0 then
+		return state.cachedGuiS1.ok, state.cachedGuiS1.reason
+	end
+
 	local char = player and player.Character or nil
 	for _, obj in ipairs({ Workspace, player, char }) do
 		if obj and typeof(obj) == "Instance" then
-			local okAttr, attrs = pcall(function() return obj:GetAttributes() end)
-			if okAttr and type(attrs) == "table" then
-				for k, v in pairs(attrs) do
-					local kLow, vStr = tostring(k):lower(), tostring(v):lower()
-					if not string.find(kLow, "level", 1, true) and (
-						string.find(kLow, "stage", 1, true) or string.find(kLow, "tingkat", 1, true)
-						or string.find(kLow, "tahap", 1, true) or string.find(kLow, "wave", 1, true)
-					) then
-						if vStr == "1" or string.match(vStr, "^stage%s*1$") or string.match(vStr, "^tingkat%s*1$") or string.match(vStr, "^tahap%s*1$") or string.match(vStr, "^wave%s*1$") then
-							return true, "Attr:" .. tostring(k) .. "=" .. tostring(v)
-						end
+			for k, v in pairs(obj:GetAttributes()) do
+				local kLow, vStr = tostring(k):lower(), tostring(v):lower()
+				if not string.find(kLow, "level", 1, true) and (
+					string.find(kLow, "stage", 1, true) or string.find(kLow, "tingkat", 1, true)
+					or string.find(kLow, "tahap", 1, true) or string.find(kLow, "wave", 1, true)
+				) then
+					if vStr == "1" or string.match(vStr, "^stage%s*1$") or string.match(vStr, "^tingkat%s*1$") or string.match(vStr, "^tahap%s*1$") or string.match(vStr, "^wave%s*1$") then
+						state.cachedGuiS1 = { t = now, ok = true, reason = "Attr:" .. tostring(k) .. "=" .. tostring(v) }
+						return true, state.cachedGuiS1.reason
 					end
 				end
 			end
@@ -2435,27 +2436,27 @@ function logState.isStage1OrTingkat1()
 	end
 
 	if playerGui then
-		local okGui, desc = pcall(function() return playerGui:GetDescendants() end)
-		if okGui and type(desc) == "table" then
-			for _, uiObj in ipairs(desc) do
-				if (uiObj:IsA("TextLabel") or uiObj:IsA("TextButton")) and uiObj.Visible then
-					local tLow = tostring(uiObj.Text or ""):lower()
-					if not string.find(tLow, "level", 1, true) and (
-						string.find(tLow, "stage 1", 1, true) or string.find(tLow, "stage: 1", 1, true)
-						or string.find(tLow, "tingkat 1", 1, true) or string.find(tLow, "tingkat: 1", 1, true)
-						or string.find(tLow, "tahap 1", 1, true) or string.find(tLow, "wave 1", 1, true)
-					) then
-						return true, "GUI:" .. uiObj.Name
-					end
+		for _, uiObj in ipairs(playerGui:GetDescendants()) do
+			if (uiObj:IsA("TextLabel") or uiObj:IsA("TextButton")) and uiObj.Visible then
+				local tLow = tostring(uiObj.Text or ""):lower()
+				if not string.find(tLow, "level", 1, true) and (
+					string.find(tLow, "stage 1", 1, true) or string.find(tLow, "stage: 1", 1, true)
+					or string.find(tLow, "tingkat 1", 1, true) or string.find(tLow, "tingkat: 1", 1, true)
+					or string.find(tLow, "tahap 1", 1, true) or string.find(tLow, "wave 1", 1, true)
+				) then
+					state.cachedGuiS1 = { t = now, ok = true, reason = "GUI:" .. uiObj.Name }
+					return true, state.cachedGuiS1.reason
 				end
 			end
 		end
 	end
 
 	if state.mode == "dungeon hijau" or state.mode == "tengah" then
-		return true, "Mode:" .. tostring(state.mode)
+		state.cachedGuiS1 = { t = now, ok = true, reason = "Mode:" .. tostring(state.mode) }
+		return true, state.cachedGuiS1.reason
 	end
-	return false, "Bukan Stage 1 / Tingkat 1"
+	state.cachedGuiS1 = { t = now, ok = false, reason = "Bukan Stage 1 / Tingkat 1" }
+	return false, state.cachedGuiS1.reason
 end
 
 function logState.scanEnemiesInStage1(force)
@@ -2507,8 +2508,8 @@ xpcall(function()
 	logState.scanEnemiesInStage1(true)
 
 	pcall(function()
-		Workspace.AttributeChanged:Connect(function() if not state.closed then logState.logStageOrTingkat(false) end end)
-		player.AttributeChanged:Connect(function() if not state.closed then logState.logStageOrTingkat(false) end end)
+		Workspace.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage = nil; state.cachedGuiS1 = nil; logState.logStageOrTingkat(false) end end)
+		player.AttributeChanged:Connect(function() if not state.closed then state.cachedGuiStage = nil; state.cachedGuiS1 = nil; logState.logStageOrTingkat(false) end end)
 	end)
 
 	task.spawn(function()
