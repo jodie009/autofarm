@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Save/Resume Titik)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Cek Jembatan Sisa 4 + Save/Resume Titik)...") end)
 
 local Players, Workspace, Lighting, RunService, HttpService, ReplicatedStorage =
 	game:GetService("Players"), game:GetService("Workspace"), game:GetService("Lighting"),
@@ -147,9 +147,8 @@ local function formatDurationHMS(totalSec)
 end
 
 local function getRemainingDungeonEnemiesFromGui()
-	local guiRoot = playerGui and playerGui:FindFirstChild("InfoDungeon")
-	if not guiRoot then return nil end
-	for _, desc in ipairs(guiRoot:GetDescendants()) do
+	if not playerGui then return nil end
+	for _, desc in ipairs(playerGui:GetDescendants()) do
 		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
 			local countStr = string.match(tostring(desc.Text or ""):lower(), "(%d+)%s*musuh%s*tersisa")
 			if countStr then return tonumber(countStr) end
@@ -193,7 +192,7 @@ local function pressKeyCode(keyCode)
 	if not keyCode then return false end
 	if VIM then
 		pcall(function() VIM:SendKeyEvent(true, keyCode, false, game) end)
-		task.delay(0.05, function() pcall(function() if VIM then VIM:SendKeyEvent(false, keyCode, false, game) end end) end)
+		task.delay(0.05, function() pcall(function() if VIM then VIM:SendKeyEvent(false, keyCode, false, game) end) end)
 		return true
 	end
 	if VirtualUser then
@@ -1463,7 +1462,7 @@ local function handleEmptyTargetWithDelay(hrp, hum, tool, dodged)
 	return processBridgeCheckWhenEmpty(hrp, hum, tool, dodged)
 end
 
-local function stepDungeonWaypointRoute(hrp, tool, dodged)
+local function stepDungeonWaypointRoute(hrp, hum, tool, dodged)
 	local totalWp = #DUNGEON_WAYPOINTS
 	if routeState.index < 1 or routeState.index > totalWp then resetDungeonRoute(routeState.savedIndex or 1, false) end
 	local wpPos = DUNGEON_WAYPOINTS[routeState.index]
@@ -1481,6 +1480,17 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		if tool then pcall(function() tool:Activate() end) end
 		tapPos(cfg.kerisPos)
 		return
+	end
+
+	local sisaMusuh = getRemainingDungeonEnemiesFromGui()
+	if sisaMusuh == 4 and not state.bathariDurgaDefeated and not isInPasetranDurga(hrp) then
+		if state.bridge1Stopped and state.bridge2Stopped then
+			state.bridge1Stopped, state.bridge2Stopped = false, false
+		end
+		setStatusText("Sisa 4 musuh -> Cek Jembatan 1 & 2")
+		if processBridgeCheckWhenEmpty(hrp, hum, tool, dodged) then
+			return
+		end
 	end
 
 	local zeroPaused, zeroMsg = checkZeroEnemyTeleportPause(string.format("Titik %d/%d", routeState.index, totalWp))
@@ -1575,7 +1585,7 @@ function scanBatchState.step(char, hrp, hum)
 	local dodged = triggerAutoDodge(hrp, hum)
 	local tool = lockSlotOneWeapon(char, hum)
 
-	if state.mode == "dungeon hijau" then stepDungeonWaypointRoute(hrp, tool, dodged); return end
+	if state.mode == "dungeon hijau" then stepDungeonWaypointRoute(hrp, hum, tool, dodged); return end
 	if handleBridge1Stuck15s(hrp) then return end
 
 	local myPos = hrp.Position
@@ -1901,23 +1911,22 @@ local function detectStage()
 			end
 		end
 	end
-local lbl, src
-if state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then
-	lbl, src = "Tingkat Puncak (Gapura Bathari Durga)", "Zona:Durga"
-elseif FIXED_BRIDGES.lawangKoriReached then
-	lbl, src = "Tingkat Lawang Kori", "Zona:LawangKori"
-elseif state.checkingBridgeId == 1 then
-	lbl, src = "Tingkat Jembatan 1", "Jembatan:1"
-elseif state.checkingBridgeId == 2 then
-	lbl, src = "Tingkat Jembatan 2", "Jembatan:2"
-elseif state.mode == "dungeon hijau" then
-	lbl, src = string.format("Stage Dungeon Hijau (Titik %d/%d)", routeState.index, #DUNGEON_WAYPOINTS), "Mode:DungeonHijau"
-else
-	lbl, src = "Stage Area Tengah", "Mode:Tengah"
-end
-
-state.cachedGuiStage = { stage = lbl, src = src }
-return lbl, src
+	local lbl, src
+	if state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then
+		lbl, src = "Tingkat Puncak (Gapura Bathari Durga)", "Zona:Durga"
+	elseif FIXED_BRIDGES.lawangKoriReached then
+		lbl, src = "Tingkat Lawang Kori", "Zona:LawangKori"
+	elseif state.checkingBridgeId == 1 then
+		lbl, src = "Tingkat Jembatan 1", "Jembatan:1"
+	elseif state.checkingBridgeId == 2 then
+		lbl, src = "Tingkat Jembatan 2", "Jembatan:2"
+	elseif state.mode == "dungeon hijau" then
+		lbl, src = string.format("Stage Dungeon Hijau (Titik %d/%d)", routeState.index, #DUNGEON_WAYPOINTS), "Mode:DungeonHijau"
+	else
+		lbl, src = "Stage Area Tengah", "Mode:Tengah"
+	end
+	state.cachedGuiStage = { stage = lbl, src = src }
+	return lbl, src
 end
 
 local function logStage(force)
@@ -1975,7 +1984,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Save/Resume Titik)")
+	print("[BUTO] Main Menu aktif (Rapi Local + No Cutscene + Jeda 15d Sisa 0 + Cek Jembatan Sisa 4 + Save/Resume Titik)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
