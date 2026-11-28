@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip penuh (Fix DurgaKalah Stuck True & Serang Bathari Durga Aktif)...") end)
+pcall(function() print("[BUTO] Memulai skrip penuh (Waypoint Dungeon Hijau + Resume Spawn & Serang Bathari Durga Aktif)...") end)
 
 --------------------------------------------------------------------------------
 -- 1. SERVICES & CORE REFERENCES
@@ -20,11 +20,54 @@ local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChi
 local PANEL_W, MIN_H, MAX_H, TITLE_H, TAB_H, CARD_GAP, HDR_H, BTN_H, TXT_SZ = 210, 112, 520, 24, 24, 4, 16, 22, 11
 local JEMBATAN_1_LOCK_RADIUS = 2600
 local SPAWN_ORIGIN_POS = Vector3.new(0.0, 204.5, 0.0)
-local SPAWN_TRIGGER_RADIUS = 35
+local SPAWN_TRIGGER_RADIUS = 45
 local BRIDGE1_STUCK_WARP_POS = Vector3.new(-1259.4, 473.5, -1509.2)
 local BRIDGE1_STUCK_SECONDS = 15.0
 local BRIDGE1_STUCK_AREA_RADIUS = 180.0
 local BRIDGE1_STUCK_MOVE_THRESHOLD = 3.5
+
+-- Konfigurasi Rute Waypoint Dungeon Hijau (34 Titik Berurutan)
+local WAYPOINT_SCAN_RADIUS = 135
+local WAYPOINT_ARRIVE_DIST = 22
+local WAYPOINT_CLEAR_DELAY = 1.5
+local SPAWN_RESUME_COOLDOWN = 1.5
+
+local DUNGEON_WAYPOINTS = {
+	Vector3.new(434.0, 220.2, -88.1),
+	Vector3.new(806.4, 239.3, 78.6),
+	Vector3.new(1209.5, 256.6, -98.9),
+	Vector3.new(1528.6, 282.6, -494.9),
+	Vector3.new(1489.0, 304.4, -902.0),
+	Vector3.new(1114.5, 351.8, -1183.1),
+	Vector3.new(721.3, 351.4, -1091.5),
+	Vector3.new(156.0, 380.6, -1434.8),
+	Vector3.new(-276.8, 397.6, -1311.9),
+	Vector3.new(-620.0, 449.3, -1533.3),
+	Vector3.new(-1008.4, 453.5, -1389.0),
+	Vector3.new(-1409.0, 471.9, -1600.0),
+	Vector3.new(-1717.4, 498.4, -1335.9),
+	Vector3.new(-1614.6, 524.5, -926.2),
+	Vector3.new(-1251.4, 577.3, -757.5),
+	Vector3.new(-884.6, 579.4, -892.2),
+	Vector3.new(-561.0, 616.4, -667.5),
+	Vector3.new(-360.5, 644.0, -215.8),
+	Vector3.new(-720.9, 667.4, -63.7),
+	Vector3.new(-1104.8, 692.1, -210.0),
+	Vector3.new(-1518.8, 716.1, -86.6),
+	Vector3.new(-1571.4, 822.4, 360.2),
+	Vector3.new(-1970.4, 793.4, 395.9),
+	Vector3.new(-2201.3, 789.9, 47.3),
+	Vector3.new(-1904.2, 740.4, -268.7),
+	Vector3.new(-933.7, 844.9, 529.4),
+	Vector3.new(-541.3, 874.3, 437.5),
+	Vector3.new(-217.6, 920.2, 608.4),
+	Vector3.new(-350.0, 925.3, 963.8),
+	Vector3.new(-741.6, 953.6, 902.9),
+	Vector3.new(-1143.4, 977.4, 983.6),
+	Vector3.new(-1534.0, 1032.6, 891.6),
+	Vector3.new(-1806.2, 1059.8, 1188.0),
+	Vector3.new(-1454.7, 1062.5, 1385.3),
+}
 
 local cfg = {
 	defaultHeight = 9, savedHeight = 9, height = 9,
@@ -55,6 +98,13 @@ local KEYWORDS = {
 	excluded = { "animrig", "anim_rig", "animationrig", "animation_rig", "rig_anim", "riganim", "riganimasi", "rig_animasi", "dummy", "viewmodel", "view_model", "previewrig", "preview_rig", "boneka latihan", "bonekalatihan", "boneka_latihan", "boneka", "latihan", "training dummy", "training_dummy", "trainingdummy", "practice dummy", "practice_dummy", "practicedummy", "punching bag", "punching_bag" },
 	durgaArea = { "gapura_batharidurga", "batharidurga", "gapura bathari durga", "gapura_bathari_durga", "gapurabatharidurga", "bathari durga", "bathari_durga", "pasetran durga", "pasetran_durga", "pasetrandurga", "pasetran", "durga" },
 	lawangKoriArea = { "jembatan_16_lawangkori", "lawangkori", "lawang kori", "lawang_kori" },
+}
+
+local routeState = {
+	index = 1,
+	lastVisitedIndex = 1,
+	clearedAt = nil,
+	lastSpawnResumeClock = 0,
 }
 
 local state = {
@@ -503,6 +553,15 @@ end
 --------------------------------------------------------------------------------
 -- 6. ZONE, BRIDGE, DURGA DEFEATED & SPAWN RESET RULES
 --------------------------------------------------------------------------------
+local function resetDungeonRoute(startIndex, resetProgress)
+	local idx = math.clamp(startIndex or 1, 1, #DUNGEON_WAYPOINTS)
+	routeState.index = idx
+	routeState.clearedAt = nil
+	if resetProgress then
+		routeState.lastVisitedIndex = idx
+	end
+end
+
 local function resetBridge1StuckTimer()
 	state.bridge1StuckAnchorPos = nil
 	state.bridge1StuckSince = nil
@@ -1236,6 +1295,7 @@ local function prepareSafePointBeforeLaunch(hrp, hum)
 	end
 end
 
+-- Aturan saat kembali ke titik awal spawn -> langsung teleport ke titik waypoint terakhir yang dikunjungi
 local function handleSpawnOriginRules(hrp, hum)
 	if state.closed or not state.running or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then return false end
 	if not isNearSpawnOrigin(hrp) then
@@ -1243,41 +1303,45 @@ local function handleSpawnOriginRules(hrp, hum)
 		return false
 	end
 
-	local wasDurgaDefeated = state.bathariDurgaDefeated
+	local now = os.clock()
+	if (now - routeState.lastSpawnResumeClock) < SPAWN_RESUME_COOLDOWN then
+		return true
+	end
+	routeState.lastSpawnResumeClock = now
+
 	resetBridgeRulesOnReturnToSpawn()
 	state.spawnResetDoneForVisit = true
-
-	local now = os.clock()
-	if (now - state.lastSpawnResetClock) < 1.0 then
-		return wasDurgaDefeated
-	end
 	state.lastSpawnResetClock = now
 
-	if wasDurgaDefeated then
-		setStatusText("Di titik spawn -> Durga kalah direset (false), cek jembatan aktif.")
-		pcall(function()
-			print("[BUTO][SPAWN] Kembali ke titik spawn: bathariDurgaDefeated direset ke FALSE & cek jembatan siap dipanggil.")
-		end)
-		return true
+	if state.mode == "dungeon hijau" then
+		local resumeIdx = math.clamp(routeState.lastVisitedIndex or routeState.index or 1, 1, #DUNGEON_WAYPOINTS)
+		routeState.index = resumeIdx
+		routeState.clearedAt = nil
+
+		local resumePos = DUNGEON_WAYPOINTS[resumeIdx]
+		if resumePos then
+			local dest = resumePos + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0)
+			releaseWitchGateAnchor(hrp)
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = CFrame.new(dest)
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			setStatusText(string.format(
+				"Kembali ke spawn -> Resume Titik %d/%d (%.1f, %.1f, %.1f)",
+				resumeIdx, #DUNGEON_WAYPOINTS, resumePos.X, resumePos.Y, resumePos.Z
+			))
+			pcall(function()
+				print(string.format(
+					"[BUTO][SPAWN-RESUME] Kembali ke spawn -> Teleport ke titik terakhir #%d (X: %.1f | Y: %.1f | Z: %.1f)",
+					resumeIdx, resumePos.X, resumePos.Y, resumePos.Z
+				))
+			end)
+			return true
+		end
 	end
 
-	if state.preparedSafePos then
-		local dest = state.preparedSafePos
-		state.preparedSafePos = nil
-		releaseWitchGateAnchor(hrp)
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.new(dest)
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		setStatusText(string.format("Di titik spawn -> Durga kalah=false, cek jembatan direset & TP aman (%.0f, %.0f, %.0f)", dest.X, dest.Y, dest.Z))
-		pcall(function()
-			print(string.format("[BUTO][SPAWN] Durga kalah=false, cek jembatan direset & TP ke titik aman (X: %.1f, Y: %.1f, Z: %.1f)", dest.X, dest.Y, dest.Z))
-		end)
-		return true
-	end
-
-	setStatusText("Di titik spawn -> Durga kalah=false & aturan cek jembatan direset.")
+	setStatusText("Di titik spawn -> Aturan jembatan & Durga direset.")
 	return false
 end
 
@@ -1661,6 +1725,23 @@ local function findNearestHumanoidAroundPos(centerPos, radius)
 	return bestModel, bestDist, bestRoot
 end
 
+-- Cari musuh terdekat dalam radius terbatas di sekitar waypoint tertentu
+local function findEnemyNearWaypoint(centerPos, radius)
+	if not centerPos then return nil, math.huge, nil end
+	local bestModel, bestDist, bestRoot = nil, (radius or WAYPOINT_SCAN_RADIUS), nil
+	for _, entry in ipairs(refreshEnemyCache(true)) do
+		if entry.model and entry.model.Parent and entry.root and entry.root.Parent and entry.hum and entry.hum.Health > 0 then
+			local dist = (entry.root.Position - centerPos).Magnitude
+			if dist <= bestDist then
+				bestDist = dist
+				bestModel = entry.model
+				bestRoot = entry.root
+			end
+		end
+	end
+	return bestModel, bestDist, bestRoot
+end
+
 --------------------------------------------------------------------------------
 -- 12. NAVIGATION & FARM LOOP ENGINE
 --------------------------------------------------------------------------------
@@ -1803,6 +1884,84 @@ local function handleEmptyTargetWithDelay(char, hrp, hum, tool, dodged)
 	return processBridgeCheckWhenEmpty(char, hrp, hum, tool, dodged)
 end
 
+-- Step rute berurutan 34 titik khusus mode dungeon hijau
+local function stepDungeonWaypointRoute(char, hrp, hum, tool, dodged)
+	local totalWp = #DUNGEON_WAYPOINTS
+	if routeState.index < 1 or routeState.index > totalWp then
+		resetDungeonRoute(1, true)
+	end
+
+	local wpPos = DUNGEON_WAYPOINTS[routeState.index]
+	if not wpPos then return end
+
+	-- 1. Teleport ke titik waypoint aktif jika belum dekat dengan titik tersebut
+	if (hrp.Position - wpPos).Magnitude > WAYPOINT_ARRIVE_DIST and not state.activeModel then
+		routeState.clearedAt = nil
+		teleportToLocation(hrp, wpPos)
+		setStatusText(string.format("TP Titik %d/%d (%.0f, %.0f, %.0f)", routeState.index, totalWp, wpPos.X, wpPos.Y, wpPos.Z))
+		return
+	end
+
+	-- Catat titik ini sebagai titik terakhir yang berhasil dikunjungi
+	routeState.lastVisitedIndex = routeState.index
+
+	-- 2. Scan musuh hanya di sekitar titik waypoint ini (radius terbatas)
+	local enemyModel, enemyDist, enemyRoot = findEnemyNearWaypoint(wpPos, WAYPOINT_SCAN_RADIUS)
+	local enemyHum = enemyModel and (enemyModel:FindFirstChildOfClass("Humanoid") or enemyModel:FindFirstChildWhichIsA("Humanoid", true))
+
+	if enemyModel and enemyRoot and enemyHum and enemyHum.Health > 0 then
+		routeState.clearedAt = nil
+		state.emptyWaitStart, state.checkingBridgeId = nil, nil
+		state.activeModel, state.activePart = enemyModel, enemyRoot
+		updateHeightForTarget(enemyModel)
+		applyEnemyHitboxExpansion(enemyModel)
+		teleportToLocation(hrp, enemyRoot.Position)
+
+		setStatusText(string.format(
+			"[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s",
+			routeState.index, totalWp, enemyModel.Name, enemyDist,
+			tool and tool.Name or "None", cfg.height,
+			dodged and " | DODGE" or ""
+		))
+
+		if tool then pcall(function() tool:Activate() end) end
+		tapPos(cfg.kerisPos)
+		return
+	end
+
+	-- 3. Musuh di sekitar titik ini habis -> tunggu beberapa detik sebelum lanjut ke titik berikutnya
+	state.activeModel, state.activePart = nil, nil
+	updateHeightForTarget(nil)
+	restoreExpandedHitboxes()
+
+	local now = os.clock()
+	if not routeState.clearedAt then
+		routeState.clearedAt = now
+		setStatusText(string.format("Titik %d/%d bersih -> Tunggu %.1fd...", routeState.index, totalWp, WAYPOINT_CLEAR_DELAY))
+		return
+	end
+
+	local waited = now - routeState.clearedAt
+	if waited < WAYPOINT_CLEAR_DELAY then
+		setStatusText(string.format("Titik %d/%d bersih -> Lanjut dalam %.1fd", routeState.index, totalWp, math.max(0.1, WAYPOINT_CLEAR_DELAY - waited)))
+		return
+	end
+
+	routeState.clearedAt = nil
+	if routeState.index < totalWp then
+		routeState.index += 1
+		routeState.lastVisitedIndex = routeState.index
+		local nextPos = DUNGEON_WAYPOINTS[routeState.index]
+		teleportToLocation(hrp, nextPos)
+		setStatusText(string.format("Lanjut ke Titik %d/%d", routeState.index, totalWp))
+	else
+		-- Sudah mencapai titik terakhir (34/34) -> ulang siklus dari titik 1
+		resetDungeonRoute(1, true)
+		teleportToLocation(hrp, DUNGEON_WAYPOINTS[1])
+		setStatusText("Rute 34/34 selesai -> Ulang dari Titik 1/34")
+	end
+end
+
 local function resetFarmRuntimeStates()
 	state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart, state.lastExpandedModel, state.lastHealth = false, nil, nil, nil, nil, nil
 	state.witchGateHoldUntil = 0
@@ -1812,7 +1971,7 @@ local function resetFarmRuntimeStates()
 	releaseWitchGateAnchor(hrp)
 	if isNearSpawnOrigin(hrp) then
 		resetBridgeRulesOnReturnToSpawn()
-		state.spawnResetDoneForVisit = true
+		-- Jangan reset routeState.lastVisitedIndex agar bisa resume ke titik terakhir
 	elseif not isNearOrAtDurgaLocation(hrp) and state.pvpStatus ~= "ON" then
 		resetDurgaBridgeRules()
 	else
@@ -1834,7 +1993,7 @@ end
 
 --------------------------------------------------------------------------------
 -- FOKUS: SCAN -> STOP SCAN -> HABISI MUSUH -> SCAN ULANG
--- (Bathari Durga AKTIF diserang | Hemat Local Register)
+-- (Mode Dungeon Hijau pakai Rute Waypoint | Mode Tengah pakai Scan Area)
 --------------------------------------------------------------------------------
 local scanBatchState = {
 	locked = false,
@@ -1959,12 +2118,20 @@ function scanBatchState.step(char, hrp, hum)
 	setCharacterCollisionForFarm(char, true)
 	stabilizeCharacterAntiFling(char, hrp, hum)
 	if handleSpawnOriginRules(hrp, hum) then return end
-	if handleBridge1Stuck15s(hrp) then return end
-	prepareSafePointBeforeLaunch(hrp, hum)
 
 	if state.lastHealth == nil then state.lastHealth = hum.Health end
 	local dodged = triggerAutoDodge(char, hrp, hum)
 	local tool = lockSlotOneWeapon(char, hum)
+
+	-- Mode Dungeon Hijau: ikuti rute 34 titik waypoint berurutan
+	if state.mode == "dungeon hijau" then
+		stepDungeonWaypointRoute(char, hrp, hum, tool, dodged)
+		return
+	end
+
+	-- Mode Tengah: scan area & prioritas bos tengah
+	if handleBridge1Stuck15s(hrp) then return end
+	prepareSafePointBeforeLaunch(hrp, hum)
 
 	local targetModel, targetDist, targetPart, tpPos, scanPaused = scanBatchState.getNextTarget(hrp.Position)
 	local targetHum = targetModel and (targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true))
@@ -1974,12 +2141,7 @@ function scanBatchState.step(char, hrp, hum)
 		state.activeModel, state.activePart = targetModel, targetPart
 		updateHeightForTarget(targetModel)
 		applyEnemyHitboxExpansion(targetModel)
-
-		if state.mode == "dungeon hijau" and tpPos then
-			teleportToLocation(hrp, tpPos)
-		else
-			hoverAbove(hrp, targetPart)
-		end
+		hoverAbove(hrp, targetPart)
 
 		local ultFired = triggerUltimateIfReady(char)
 		local sisaBatch = #scanBatchState.queue
@@ -2001,7 +2163,7 @@ function scanBatchState.step(char, hrp, hum)
 		state.activeModel, state.activePart = nil, nil
 		updateHeightForTarget(nil)
 		restoreExpandedHitboxes()
-		if state.mode == "tengah" then triggerUltimateIfReady(char) end
+		triggerUltimateIfReady(char)
 
 		if not scanPaused and #scanBatchState.queue == 0 then
 			setStatusText("Musuh batch habis -> Scan ulang...")
@@ -2043,6 +2205,9 @@ local function switchMenuMode(newMode)
 	state.witchGateHoldUntil = 0
 	resetBridge1StuckTimer()
 	scanBatchState.reset()
+	if newMode == "dungeon hijau" then
+		routeState.clearedAt = nil
+	end
 	local char = player.Character
 	releaseWitchGateAnchor(char and char:FindFirstChild("HumanoidRootPart"))
 	syncMenuTabsUI()
@@ -2161,6 +2326,7 @@ bindClick(ui.toggleBtn, function()
 	if state.running then
 		state.elapsed, state.lastTick = 0, os.clock()
 		scanBatchState.reset()
+		resetDungeonRoute(1, true)
 		resetFarmRuntimeStates(); setCharacterCollisionForFarm(player.Character, true); scanWorkspaceForEnemies()
 		ui.toggleBtn.Text, ui.toggleBtn.BackgroundColor3 = "FARM: ON", Color3.fromRGB(45, 160, 75)
 		app.renderStatusPanel()
@@ -2200,7 +2366,20 @@ end))
 
 table.insert(collections.connections, player.CharacterAdded:Connect(function(newChar)
 	state.collisionDisabledActive = false
-	table.clear(collections.savedCharCollide); scanBatchState.reset(); resetFarmRuntimeStates(); hookCharacterLifecycle(newChar); logPvpStatusIfChanged(true)
+	table.clear(collections.savedCharCollide)
+	scanBatchState.reset()
+	hookCharacterLifecycle(newChar)
+	task.spawn(function()
+		local hrp = newChar:WaitForChild("HumanoidRootPart", 10)
+		local hum = newChar:FindFirstChildOfClass("Humanoid") or newChar:WaitForChild("Humanoid", 10)
+		if hrp and not state.closed then
+			resetFarmRuntimeStates()
+			if state.running and hum then
+				handleSpawnOriginRules(hrp, hum)
+			end
+		end
+	end)
+	logPvpStatusIfChanged(true)
 end))
 
 table.insert(collections.connections, Workspace.DescendantAdded:Connect(function(desc)
@@ -2223,10 +2402,12 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 		if handleSpawnOriginRules(hrp, hum) then
 			return
 		end
-		if handleBridge1Stuck15s(hrp) then
-			return
+		if state.mode ~= "dungeon hijau" then
+			if handleBridge1Stuck15s(hrp) then
+				return
+			end
+			prepareSafePointBeforeLaunch(hrp, hum)
 		end
-		prepareSafePointBeforeLaunch(hrp, hum)
 	end
 
 	local now = os.clock()
@@ -2257,7 +2438,7 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 			end
 		else
 			checkAndMarkBathariDurgaDefeated(hrp, state.activeModel)
-			if not state.bathariDurgaDefeated and (state.mode == "dungeon hijau" or state.checkingBridgeId ~= nil) and state.activePart and state.activePart.Parent then
+			if not state.bathariDurgaDefeated and state.mode ~= "dungeon hijau" and state.checkingBridgeId ~= nil and state.activePart and state.activePart.Parent then
 				holdCharacterAtWitchOnDefeat(hrp, state.activePart.Position)
 			end
 			state.activeModel, state.activePart, state.lastEnemyCache = nil, nil, 0
@@ -2266,7 +2447,7 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 	else
 		state.activeModel, state.activePart = nil, nil
 		updateHeightForTarget(nil)
-		if not state.bathariDurgaDefeated then
+		if not state.bathariDurgaDefeated and state.mode ~= "dungeon hijau" then
 			updateWitchGateHold(hrp)
 		else
 			releaseWitchGateAnchor(hrp)
@@ -2315,8 +2496,8 @@ function logState.logPlayerCoordinate(force)
 	local locName = getCurrentLocationName(hrp) or state.lastLocName or "-"
 	pcall(function()
 		print(string.format(
-			"[BUTO][POS] X: %.1f | Y: %.1f | Z: %.1f | Zona: %s | DurgaKalah: %s",
-			pos.X, pos.Y, pos.Z, tostring(locName), tostring(state.bathariDurgaDefeated)
+			"[BUTO][POS] X: %.1f | Y: %.1f | Z: %.1f | Zona: %s | Waypoint: %d/%d",
+			pos.X, pos.Y, pos.Z, tostring(locName), routeState.index, #DUNGEON_WAYPOINTS
 		))
 	end)
 end
@@ -2380,7 +2561,7 @@ function logState.detectCurrentStageOrTingkat()
 		elseif state.checkingBridgeId == 2 then
 			stageLabel, sourceLabel = "Tingkat Jembatan 2", "Jembatan:2"
 		elseif state.mode == "dungeon hijau" then
-			stageLabel, sourceLabel = "Stage Dungeon Hijau", "Mode:DungeonHijau"
+			stageLabel, sourceLabel = string.format("Stage Dungeon Hijau (Titik %d/%d)", routeState.index, #DUNGEON_WAYPOINTS), "Mode:DungeonHijau"
 		else
 			stageLabel, sourceLabel = "Stage Area Tengah", "Mode:Tengah"
 		end
@@ -2521,7 +2702,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Fix DurgaKalah Stuck True & Serang Bathari Durga Aktif)")
+	print("[BUTO] Main Menu aktif (Waypoint Dungeon Hijau + Resume Spawn & Serang Bathari Durga Aktif)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
