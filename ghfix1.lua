@@ -2067,7 +2067,7 @@ bindClick(historyBtn, function()
 end)
 
 bindClick(histCloseBtn, function() historyFrame.Visible = false end)
-bindClick(fpsBoostBtn, function() if not state.closed then applyFpsBoost(not fps.enabled); setStatusText(fps.enabled and "FPS Boost Ekstrem: ON" or "FPS Boost Ekstrem: OFF") end)
+bindClick(fpsBoostBtn, function() if not state.closed then applyFpsBoost(not fps.enabled); setStatusText(fps.enabled and "FPS Boost Ekstrem: ON" or "FPS Boost Ekstrem: OFF") end end)
 bindClick(hMinus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) - 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
 bindClick(hPlus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) + 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
 
