@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip penuh (Reset Durga Saat ke Spawn, Aturan Durga Kalah & Reset Spawn, Titik Aman Anti-Terpental/Jatuh, Console Log Koordinat/Lokasi/Stage/Spawn, Anti-Stuck Jembatan 1 15d)...") end)
+pcall(function() print("[BUTO] Memulai skrip penuh (Target Bathari Durga Aktif, Reset Durga Saat ke Spawn, Titik Aman Anti-Terpental/Jatuh, Console Log Koordinat/Lokasi/Stage/Spawn, Anti-Stuck Jembatan 1 15d)...") end)
 
 --------------------------------------------------------------------------------
 -- 1. SERVICES & CORE REFERENCES
@@ -527,7 +527,7 @@ local function handleBridge1Stuck15s(hrp)
 		resetBridge1StuckTimer()
 		return false
 	end
-	if isNearSpawnOrigin(hrp) or isInPasetranDurga and isInPasetranDurga(hrp) then
+	if isNearSpawnOrigin(hrp) or (isInPasetranDurga and isInPasetranDurga(hrp)) then
 		resetBridge1StuckTimer()
 		return false
 	end
@@ -622,6 +622,24 @@ local function isAtLawangKori(hrp)
 	return false
 end
 
+local function findAliveDurgaModelNear(hrp, maxDist)
+	if not hrp or not hrp.Parent then return nil end
+	local myPos = hrp.Position
+	local limit = maxDist or 260
+	for _, child in ipairs(Workspace:GetDescendants()) do
+		if child:IsA("Model") and child ~= player.Character and hasKeyword(child.Name:lower(), KEYWORDS.durgaArea) then
+			local hum = child:FindFirstChildOfClass("Humanoid") or child:FindFirstChildWhichIsA("Humanoid", true)
+			if hum and hum.Health > 0 then
+				local root = child:FindFirstChild("HumanoidRootPart") or child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")
+				if root and (myPos - root.Position).Magnitude <= limit then
+					return child, root, hum
+				end
+			end
+		end
+	end
+	return nil
+end
+
 local function isNearOrAtDurgaLocation(hrp)
 	if state.lastLocName and hasKeyword(state.lastLocName:lower(), KEYWORDS.durgaArea) then return true end
 	if hrp and hrp.Parent then
@@ -649,11 +667,6 @@ local function checkAndMarkBathariDurgaDefeated(hrp, targetModel)
 			pcall(function() print("[BUTO][DURGA] Bathari Durga kalah -> Cek jembatan 1 & 2 OFF, TP aman saat balik ke spawn OFF.") end)
 			return true
 		end
-	end
-	if isNearOrAtDurgaLocation(hrp) and state.pvpStatus == "ON" then
-		state.durgaDefeatedPvpOn = true
-		disableBridgeChecksAfterDurgaDefeated()
-		return true
 	end
 	return false
 end
@@ -699,9 +712,6 @@ local function logPvpStatusIfChanged(force)
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
 		if isNearSpawnOrigin(hrp) then
 			resetBridgeRulesOnReturnToSpawn()
-		elseif status == "ON" and isNearOrAtDurgaLocation(hrp) and (prev == "OFF" or prev == "UNKNOWN" or state.durgaDefeatedPvpOn) then
-			state.durgaDefeatedPvpOn = true
-			disableBridgeChecksAfterDurgaDefeated()
 		elseif status == "OFF" and (prev == "ON" or state.durgaDefeatedPvpOn or state.bathariDurgaDefeated) then
 			resetBridgeRulesOnReturnToSpawn()
 		end
@@ -723,7 +733,7 @@ function isInPasetranDurga(hrp)
 	local now = os.clock()
 	if (now - (FIXED_BRIDGES.lastDurgaCheck or 0)) < 1.5 and FIXED_BRIDGES.pasetranDurgaReached then return true end
 	FIXED_BRIDGES.lastDurgaCheck = now
-	if isNearOrAtDurgaLocation(hrp) then
+	if isNearOrAtDurgaLocation(hrp) and not findAliveDurgaModelNear(hrp, 260) then
 		disableBridgeChecksAfterDurgaDefeated()
 		return true
 	end
@@ -1426,6 +1436,12 @@ end
 --------------------------------------------------------------------------------
 local function isKumbakarnaModel(model) return model and model.Parent and string.find(model.Name:lower(), "kumbakarna", 1, true) ~= nil end
 local function isIndrajitModel(model) return model and model.Parent and string.find(model.Name:lower(), "indrajit", 1, true) ~= nil end
+local function isBathariDurgaModel(model)
+	if not model or not model.Parent then return false end
+	local n = model.Name:lower()
+	return string.find(n, "bathari durga", 1, true) ~= nil or string.find(n, "batharidurga", 1, true) ~= nil
+		or string.find(n, "bathari_durga", 1, true) ~= nil or string.find(n, "durga", 1, true) ~= nil
+end
 local function isBogadentaModel(model)
 	if not model or not model.Parent then return false end
 	local n = model.Name:lower()
@@ -1541,14 +1557,18 @@ local function refreshEnemyCache(force)
 			if root then
 				local nameLower = obj.Name:lower()
 				if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(myRoot) then
-					if hasKeyword(nameLower, KEYWORDS.durgaArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 150 then lockDurgaReachedPermanent()
-					elseif not state.bathariDurgaDefeated and hasKeyword(nameLower, KEYWORDS.lawangKoriArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 140 then lockLawangKoriReached() end
+					if hasKeyword(nameLower, KEYWORDS.durgaArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 150 and hum.Health <= 0 then
+						lockDurgaReachedPermanent()
+					elseif not state.bathariDurgaDefeated and hasKeyword(nameLower, KEYWORDS.lawangKoriArea) and myRoot and (myRoot.Position - root.Position).Magnitude <= 140 then
+						lockLawangKoriReached()
+					end
 				end
-				local isNormal, isSrigala, isKumbakarna, isIndrajit = classifyButo(nameLower), isSrigalaTarget(nameLower), isKumbakarnaModel(obj), isIndrajitModel(obj)
+				local isNormal, isSrigala, isKumbakarna, isIndrajit, isDurga =
+					classifyButo(nameLower), isSrigalaTarget(nameLower), isKumbakarnaModel(obj), isIndrajitModel(obj), isBathariDurgaModel(obj)
 				table.insert(list, {
 					model = obj, hum = hum, root = root,
-					isEnemyTarget = (isNormal or isSrigala or isKumbakarna or isIndrajit),
-					isKumbakarna = isKumbakarna, isIndrajit = isIndrajit, isSrigala = isSrigala,
+					isEnemyTarget = (isNormal or isSrigala or isKumbakarna or isIndrajit or isDurga),
+					isKumbakarna = isKumbakarna, isIndrajit = isIndrajit, isSrigala = isSrigala, isDurga = isDurga,
 				})
 			end
 		end
@@ -1817,7 +1837,7 @@ end
 
 --------------------------------------------------------------------------------
 -- FOKUS: SCAN -> STOP SCAN -> HABISI MUSUH -> SCAN ULANG
--- (Kecuali Bathari Durga & Prabu Bogadenta | Hemat Local Register)
+-- (Bathari Durga AKTIF diserang | Hemat Local Register)
 --------------------------------------------------------------------------------
 local scanBatchState = {
 	locked = false,
@@ -1826,29 +1846,15 @@ local scanBatchState = {
 }
 
 function scanBatchState.isBathariDurgaModel(model)
-	if not model or not model.Parent then return false end
-	local n = model.Name:lower()
-	return string.find(n, "bathari durga", 1, true) ~= nil
-		or string.find(n, "batharidurga", 1, true) ~= nil
-		or string.find(n, "bathari_durga", 1, true) ~= nil
-		or string.find(n, "durga", 1, true) ~= nil
-end
-
-function scanBatchState.isPrabuBogadentaModel(model)
-	if not model or not model.Parent then return false end
-	local n = model.Name:lower()
-	return string.find(n, "prabu bogadenta", 1, true) ~= nil
-		or string.find(n, "bogadenta", 1, true) ~= nil
-		or string.find(n, "prabu", 1, true) ~= nil
+	return isBathariDurgaModel(model)
 end
 
 function scanBatchState.isExcludedBossTarget(model)
-	return scanBatchState.isBathariDurgaModel(model) or scanBatchState.isPrabuBogadentaModel(model)
+	return false
 end
 
 function scanBatchState.isValidScannedEnemy(entry, myPos)
 	if not entry or not entry.model or not entry.model.Parent then return false end
-	if scanBatchState.isExcludedBossTarget(entry.model) then return false end
 	if not entry.hum or not entry.hum.Parent or entry.hum.Health <= 0 then return false end
 	if not entry.root or not entry.root.Parent then return false end
 	if myPos and ((myPos - entry.root.Position).Magnitude > cfg.enemyDetectRadius) then return false end
@@ -1904,11 +1910,13 @@ function scanBatchState.performScan(myPos)
 				isKumbakarna = entry.isKumbakarna,
 				isIndrajit = entry.isIndrajit,
 				isSrigala = entry.isSrigala,
+				isDurga = entry.isDurga,
 			})
 		end
 	end
 
 	table.sort(candidates, function(a, b)
+		if a.isDurga ~= b.isDurga then return a.isDurga end
 		if state.mode == "tengah" then
 			if cfg.prioKumbakarna and a.isKumbakarna ~= b.isKumbakarna then return a.isKumbakarna end
 			if cfg.prioIndrajit and a.isIndrajit ~= b.isIndrajit then return a.isIndrajit end
@@ -1964,7 +1972,7 @@ function scanBatchState.step(char, hrp, hum)
 	local targetModel, targetDist, targetPart, tpPos, scanPaused = scanBatchState.getNextTarget(hrp.Position)
 	local targetHum = targetModel and (targetModel:FindFirstChildOfClass("Humanoid") or targetModel:FindFirstChildWhichIsA("Humanoid", true))
 
-	if targetModel and targetPart and targetHum and targetHum.Health > 0 and not scanBatchState.isExcludedBossTarget(targetModel) then
+	if targetModel and targetPart and targetHum and targetHum.Health > 0 then
 		state.emptyWaitStart, state.checkingBridgeId = nil, nil
 		state.activeModel, state.activePart = targetModel, targetPart
 		updateHeightForTarget(targetModel)
@@ -2232,7 +2240,7 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 		if locName and locName ~= state.lastLocName then
 			state.lastLocName = locName
 			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) then
-				if hasKeyword(tostring(locName):lower(), KEYWORDS.durgaArea) then
+				if hasKeyword(tostring(locName):lower(), KEYWORDS.durgaArea) and not findAliveDurgaModelNear(hrp, 260) then
 					lockDurgaReachedPermanent()
 					if state.pvpStatus == "ON" then state.durgaDefeatedPvpOn = true end
 				elseif not state.bathariDurgaDefeated and hasKeyword(tostring(locName):lower(), KEYWORDS.lawangKoriArea) then
@@ -2516,7 +2524,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Reset Durga Saat ke Spawn, Aturan Durga Kalah & Reset Spawn, Titik Aman Anti-Terpental/Jatuh, Console Log Koordinat/Lokasi/Stage/Spawn, Anti-Stuck Jembatan 1 15d)")
+	print("[BUTO] Main Menu aktif (Target Bathari Durga Aktif, Reset Durga Saat ke Spawn, Titik Aman Anti-Terpental/Jatuh, Console Log Koordinat/Lokasi/Stage/Spawn, Anti-Stuck Jembatan 1 15d)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
