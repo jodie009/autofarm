@@ -66,6 +66,7 @@ local state = {
 	selectedConfig = "Default", lastLocName = nil, lastLocLog = 0,
 	pvpStatus = "UNKNOWN", prevPvpStatus = nil, pvpSource = "-", lastPvpLog = 0,
 	durgaDefeatedPvpOn = false, lastRewardText = "-", rewardHistory = {},
+	minimizedMode = false,
 }
 
 local witchGateHoldUntil = 0
@@ -355,6 +356,19 @@ historyBtn.Size, historyBtn.Position, historyBtn.BackgroundColor3, historyBtn.Te
 	UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 0, 74), Color3.fromRGB(68, 92, 148), Color3.fromRGB(255, 255, 255), "History (0)", Enum.Font.SourceSansBold, TXT_SZ, true, 14, statusBody
 addCorner(historyBtn, 3)
 
+-- Floating Status Panel when Main Menu is minimized
+local miniStatusFrame, miniStatusTitleBar, miniStatusTitle, miniStatusLabel =
+	Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel"), Instance.new("TextLabel")
+miniStatusFrame.Name, miniStatusFrame.Size, miniStatusFrame.Position, miniStatusFrame.AnchorPoint, miniStatusFrame.BackgroundColor3, miniStatusFrame.BorderSizePixel, miniStatusFrame.Active, miniStatusFrame.Visible, miniStatusFrame.ZIndex, miniStatusFrame.Parent =
+	"MiniStatusPanel", UDim2.fromOffset(PANEL_W, 114), UDim2.fromOffset(12, 44), Vector2.new(0, 0), Color3.fromRGB(24, 24, 32), 0, true, false, 20, gui
+miniStatusTitleBar.Size, miniStatusTitleBar.BackgroundColor3, miniStatusTitleBar.BorderSizePixel, miniStatusTitleBar.ZIndex, miniStatusTitleBar.Parent =
+	UDim2.new(1, 0, 0, TITLE_H), Color3.fromRGB(62, 54, 36), 0, 21, miniStatusFrame
+miniStatusTitle.Size, miniStatusTitle.Position, miniStatusTitle.BackgroundTransparency, miniStatusTitle.TextColor3, miniStatusTitle.Text, miniStatusTitle.TextXAlignment, miniStatusTitle.Font, miniStatusTitle.TextSize, miniStatusTitle.ZIndex, miniStatusTitle.Parent =
+	UDim2.new(1, -12, 1, 0), UDim2.new(0, 6, 0, 0), 1, Color3.fromRGB(245, 210, 135), "STATUS", Enum.TextXAlignment.Left, Enum.Font.SourceSansBold, TXT_SZ, 22, miniStatusTitleBar
+miniStatusLabel.Size, miniStatusLabel.Position, miniStatusLabel.BackgroundTransparency, miniStatusLabel.TextColor3, miniStatusLabel.Text, miniStatusLabel.TextXAlignment, miniStatusLabel.TextYAlignment, miniStatusLabel.TextWrapped, miniStatusLabel.Font, miniStatusLabel.TextSize, miniStatusLabel.ZIndex, miniStatusLabel.Parent =
+	UDim2.new(1, -10, 1, -(TITLE_H + 4)), UDim2.new(0, 5, 0, TITLE_H + 2), 1, Color3.fromRGB(235, 235, 240), "Menu: tengah\nPVP: UNKNOWN\nHadiah: -\nStatus: Idle\nDurasi: 00:00:00", Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, Enum.Font.SourceSans, TXT_SZ, 22, miniStatusFrame
+addCorner(miniStatusFrame, 6); addCorner(miniStatusTitleBar, 6)
+
 local historyFrame, histTitleBar, histTitle, histCloseBtn, historyScroll, historyListLayout =
 	Instance.new("Frame"), Instance.new("Frame"), Instance.new("TextLabel"), Instance.new("TextButton"), Instance.new("ScrollingFrame"), Instance.new("UIListLayout")
 historyFrame.Name, historyFrame.Size, historyFrame.Position, historyFrame.AnchorPoint, historyFrame.BackgroundColor3, historyFrame.BorderSizePixel, historyFrame.Active, historyFrame.Visible, historyFrame.ZIndex, historyFrame.Parent =
@@ -370,6 +384,23 @@ historyScroll.Size, historyScroll.Position, historyScroll.BackgroundColor3, hist
 historyListLayout.FillDirection, historyListLayout.Padding, historyListLayout.SortOrder, historyListLayout.Parent =
 	Enum.FillDirection.Vertical, UDim.new(0, 3), Enum.SortOrder.LayoutOrder, historyScroll
 addCorner(historyFrame, 6); addCorner(histTitleBar, 6); addCorner(histCloseBtn, 3); addCorner(historyScroll, 4); addPadding(historyScroll, 4, 4)
+
+local function positionMinimizedStatusAndHistory()
+	if state.closed then return end
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
+	local statusX = math.clamp(12, 4, math.max(4, vp.X - PANEL_W - 4))
+	local statusY = math.clamp(44, 4, math.max(4, vp.Y - miniStatusFrame.Size.Y.Offset - 4))
+	miniStatusFrame.Position = UDim2.fromOffset(statusX, statusY)
+
+	local histX = statusX + PANEL_W + 8
+	local histY = statusY
+	if histX + PANEL_W > vp.X - 4 then
+		histX = statusX
+		histY = math.min(math.max(4, vp.Y - historyFrame.Size.Y.Offset - 4), statusY + miniStatusFrame.Size.Y.Offset + 6)
+	end
+	historyFrame.Position = UDim2.fromOffset(math.floor(histX), math.floor(histY))
+end
 
 syncMainMenuHeight()
 centerMainMenu()
@@ -407,10 +438,16 @@ local function updateFarmDurationTracker()
 end
 
 renderStatusPanel = function()
-	if state.closed or not infoLabel or not infoLabel.Parent then return end
+	if state.closed then return end
 	updateFarmDurationTracker()
 	local pvpText = (state.durgaDefeatedPvpOn and state.pvpStatus == "ON") and "ON (PVP->andariwxyz)" or tostring(state.pvpStatus or "UNKNOWN")
-	infoLabel.Text = string.format("Menu: %s\nPVP: %s\nHadiah: %s\n%s\nDurasi: %s", activeMode, pvpText, tostring(state.lastRewardText or "-"), state.statusLine, formatDurationHMS(state.elapsed))
+	local formattedText = string.format("Menu: %s\nPVP: %s\nHadiah: %s\n%s\nDurasi: %s", activeMode, pvpText, tostring(state.lastRewardText or "-"), state.statusLine, formatDurationHMS(state.elapsed))
+	if infoLabel and infoLabel.Parent then
+		infoLabel.Text = formattedText
+	end
+	if miniStatusLabel and miniStatusLabel.Parent then
+		miniStatusLabel.Text = formattedText
+	end
 end
 
 local function setStatusText(txt)
@@ -2021,13 +2058,22 @@ bindClick(menuTengahBtn, function() switchMenuMode("tengah") end)
 
 bindClick(miniBtn, function()
 	if state.closed then return end
-	frame.Visible, historyFrame.Visible = false, false
+	state.minimizedMode = true
+	frame.Visible = false
 	restoreBtn.AnchorPoint, restoreBtn.Position, restoreBtn.Visible = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), true
+	renderStatusPanel()
+	refreshHistoryMenuUI()
+	positionMinimizedStatusAndHistory()
+	miniStatusFrame.Visible = true
+	historyFrame.Visible = true
 end)
 
 bindClick(restoreBtn, function()
 	if state.closed then return end
+	state.minimizedMode = false
 	restoreBtn.Visible = false
+	miniStatusFrame.Visible = false
+	historyFrame.Visible = false
 	syncMainMenuHeight(); centerMainMenu(); frame.Visible = true
 end)
 
@@ -2035,7 +2081,7 @@ bindClick(closeBtn, function()
 	if state.closed then return end
 	updateFarmDurationTracker()
 	scanBatchState.reset()
-	state.closed, state.running, state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart = true, false, false, nil, nil, nil
+	state.closed, state.running, state.triggeringBridge, state.emptyWaitStart, state.activeModel, state.activePart, state.minimizedMode = true, false, false, nil, nil, nil, false
 	witchGateHoldUntil = 0
 	setCharacterCollisionForFarm(player.Character, false); restoreExpandedHitboxes()
 	if fps.enabled then applyFpsBoost(false) end
@@ -2050,17 +2096,21 @@ bindClick(historyBtn, function()
 	if state.closed then return end
 	historyFrame.Visible = not historyFrame.Visible
 	if historyFrame.Visible then
-		local mainPos, mainSize, cam = frame.AbsolutePosition, frame.AbsoluteSize, Workspace.CurrentCamera
-		local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
-		local targetX = mainPos.X + mainSize.X + 8
-		if targetX + PANEL_W > vp.X - 4 then targetX = math.max(4, mainPos.X - PANEL_W - 8) end
-		historyFrame.Position = UDim2.fromOffset(math.floor(targetX), math.floor(mainPos.Y))
+		if state.minimizedMode then
+			positionMinimizedStatusAndHistory()
+		else
+			local mainPos, mainSize, cam = frame.AbsolutePosition, frame.AbsoluteSize, Workspace.CurrentCamera
+			local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
+			local targetX = mainPos.X + mainSize.X + 8
+			if targetX + PANEL_W > vp.X - 4 then targetX = math.max(4, mainPos.X - PANEL_W - 8) end
+			historyFrame.Position = UDim2.fromOffset(math.floor(targetX), math.floor(mainPos.Y))
+		end
 		refreshHistoryMenuUI()
 	end
 end)
 
 bindClick(histCloseBtn, function() historyFrame.Visible = false end)
-bindClick(fpsBoostBtn, function() if not state.closed then applyFpsBoost(not fps.enabled); setStatusText(fps.enabled and "FPS Boost Ekstrem: ON" or "FPS Boost Ekstrem: OFF") end end)
+bindClick(fpsBoostBtn, function() if not state.closed then applyFpsBoost(not fps.enabled); setStatusText(fps.enabled and "FPS Boost Ekstrem: ON" or "FPS Boost Ekstrem: OFF") end)
 bindClick(hMinus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) - 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
 bindClick(hPlus, function() local v = math.clamp((cfg.dynamicHeight and cfg.savedHeight or cfg.height) + 1, 1, 24); cfg.savedHeight = v; if not cfg.dynamicHeight then cfg.height = v; syncHeightLabel() end end)
 
