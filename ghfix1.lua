@@ -1901,14 +1901,23 @@ local function detectStage()
 			end
 		end
 	end
-	local lbl, src = (state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached) and ("Tingkat Puncak (Gapura Bathari Durga)", "Zona:Durga")
-		or (FIXED_BRIDGES.lawangKoriReached and ("Tingkat Lawang Kori", "Zona:LawangKori"))
-		or (state.checkingBridgeId == 1 and ("Tingkat Jembatan 1", "Jembatan:1"))
-		or (state.checkingBridgeId == 2 and ("Tingkat Jembatan 2", "Jembatan:2"))
-		or (state.mode == "dungeon hijau" and (string.format("Stage Dungeon Hijau (Titik %d/%d)", routeState.index, #DUNGEON_WAYPOINTS), "Mode:DungeonHijau"))
-		or ("Stage Area Tengah", "Mode:Tengah")
-	state.cachedGuiStage = { stage = lbl, src = src }
-	return lbl, src
+local lbl, src
+if state.bathariDurgaDefeated or FIXED_BRIDGES.pasetranDurgaReached then
+	lbl, src = "Tingkat Puncak (Gapura Bathari Durga)", "Zona:Durga"
+elseif FIXED_BRIDGES.lawangKoriReached then
+	lbl, src = "Tingkat Lawang Kori", "Zona:LawangKori"
+elseif state.checkingBridgeId == 1 then
+	lbl, src = "Tingkat Jembatan 1", "Jembatan:1"
+elseif state.checkingBridgeId == 2 then
+	lbl, src = "Tingkat Jembatan 2", "Jembatan:2"
+elseif state.mode == "dungeon hijau" then
+	lbl, src = string.format("Stage Dungeon Hijau (Titik %d/%d)", routeState.index, #DUNGEON_WAYPOINTS), "Mode:DungeonHijau"
+else
+	lbl, src = "Stage Area Tengah", "Mode:Tengah"
+end
+
+state.cachedGuiStage = { stage = lbl, src = src }
+return lbl, src
 end
 
 local function logStage(force)
