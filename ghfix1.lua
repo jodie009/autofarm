@@ -155,6 +155,7 @@ local state = {
 	rewardHistory = {},
 	minimizedMode = false,
 	bathariDurgaDefeated = false,
+	holdUntilSpawn = false,
 	spawnResetDoneForVisit = false,
 	chestClaimedThisOpening = false,
 	lastRewardStamp = 0,
@@ -1163,8 +1164,30 @@ end
 local function resetStateOnReturnToSpawn()
 	state.bathariDurgaDefeated = false
 	state.durgaDefeatedPvpOn = false
+	state.holdUntilSpawn = false
 	state.lastLocName = nil
 	resetChestRewardLock()
+end
+
+local function activateDurgaDefeatHold(hrp, reasonText)
+	if state.closed or state.holdUntilSpawn or isNearSpawnOrigin(hrp) then
+		return false
+	end
+	state.holdUntilSpawn = true
+	state.bathariDurgaDefeated = true
+	state.activeModel = nil
+	state.activePart = nil
+	routeState.clearedAt = nil
+	routeState.teleportDelayUntil = 0
+	routeState.teleportDelayReason = ""
+	routeState.armedForLastEnemy = false
+	routeState.lastEnemyModel = nil
+	routeState.lastEnemyHum = nil
+	if hrp and hrp.Parent then
+		hrp.Anchored = false
+	end
+	setStatusText(reasonText or "Bathari Durga kalah -> Stop TP waypoint, tunggu kembali ke spawn...")
+	return true
 end
 
 local function isNearOrAtDurgaLocation(hrp)
@@ -2324,6 +2347,19 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 	routeState.lastVisitedIndex = routeState.index
 	routeState.savedIndex = routeState.index
 
+	if state.holdUntilSpawn then
+		if isNearSpawnOrigin(hrp) then
+			resetStateOnReturnToSpawn()
+		else
+			state.activeModel = nil
+			state.activePart = nil
+			updateHeightForTarget(nil)
+			restoreExpandedHitboxes()
+			setStatusText(string.format("Bathari Durga kalah | Stop TP WP (Jarak Spawn: %.0fm)", (hrp.Position - SPAWN_ORIGIN_POS).Magnitude))
+			return
+		end
+	end
+
 	local remGui = getRemainingDungeonEnemiesFromGui()
 	trackLastEnemyDefeat(remGui, state.activeModel, state.activeModel and (state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)))
 
@@ -2338,17 +2374,13 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		return
 	end
 
-	local enemyModel = nil
-	local enemyRoot = nil
-	local enemyHum = nil
+	local enemyModel, enemyRoot, enemyHum = nil, nil, nil
 
 	if state.activeModel and state.activeModel.Parent and not isExcludedTarget(state.activeModel) then
 		local curHum = state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)
 		local curRoot = getTargetRoot(state.activeModel)
 		if curHum and curHum.Health > 0 and curRoot and curRoot.Parent and (hrp.Position - curRoot.Position).Magnitude <= 650 then
-			enemyModel = state.activeModel
-			enemyRoot = curRoot
-			enemyHum = curHum
+			enemyModel, enemyRoot, enemyHum = state.activeModel, curRoot, curHum
 		end
 	end
 
@@ -2356,9 +2388,7 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		local foundModel, _, foundRoot = findNearestEnemyAround(wpPos, WAYPOINT_SCAN_RADIUS, true)
 		local foundHum = foundModel and (foundModel:FindFirstChildOfClass("Humanoid") or foundModel:FindFirstChildWhichIsA("Humanoid", true))
 		if foundModel and foundRoot and foundHum and foundHum.Health > 0 then
-			enemyModel = foundModel
-			enemyRoot = foundRoot
-			enemyHum = foundHum
+			enemyModel, enemyRoot, enemyHum = foundModel, foundRoot, foundHum
 		end
 	end
 
@@ -2374,13 +2404,12 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		updateHeightForTarget(enemyModel)
 		applyEnemyHitboxExpansion(enemyModel)
 		teleportToLocation(hrp, enemyRoot.Position)
-		local enemyDist = (hrp.Position - enemyRoot.Position).Magnitude
 		setStatusText(string.format(
 			"[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s",
 			routeState.index,
 			totalWp,
 			enemyModel.Name,
-			enemyDist,
+			(hrp.Position - enemyRoot.Position).Magnitude,
 			tool and tool.Name or "None",
 			cfg.height,
 			dodged and " | DODGE" or ""
@@ -2940,6 +2969,9 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 	if not hrp or not hum then
 		return
 	end
+	if state.holdUntilSpawn and isNearSpawnOrigin(hrp) then
+		resetStateOnReturnToSpawn()
+	end
 	if state.running then
 		setCharacterCollisionForFarm(player.Character, true)
 		stabilizeCharacterAntiFling(hrp, hum)
@@ -2971,8 +3003,8 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 			updateHeightForTarget(state.activeModel)
 			teleportToLocation(hrp, state.activePart.Position)
 		else
-			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) and state.activeModel and hasKeyword(state.activeModel.Name:lower(), KEYWORDS.durgaArea) then
-				state.bathariDurgaDefeated = true
+			if not state.spawnResetDoneForVisit and state.activeModel and hasKeyword(state.activeModel.Name:lower(), KEYWORDS.durgaArea) then
+				activateDurgaDefeatHold(hrp, "Bathari Durga kalah -> Stop TP waypoint, tunggu kembali ke spawn...")
 			end
 			if state.mode == "dungeon hijau" and routeState.armedForLastEnemy then
 				startTeleportDelay(TELEPORT_DELAY_DURATION, "Musuh terakhir (1) kalah")
