@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Trigger 15d Saat Sisa 1 Kalah + Save/Resume Titik)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Trigger 11.5d Saat Sisa 1 Kalah + Save/Resume Titik)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -272,6 +272,17 @@ local function hasKeyword(nameLower, list)
 	return false
 end
 
+local function isBathariDurgaModel(m)
+	if not m or not m.Parent then
+		return false
+	end
+	local n = m.Name:lower()
+	return string.find(n, "bathari durga", 1, true) ~= nil
+		or string.find(n, "batharidurga", 1, true) ~= nil
+		or string.find(n, "bathari_durga", 1, true) ~= nil
+		or string.find(n, "durga", 1, true) ~= nil
+end
+
 local function formatDurationHMS(totalSec)
 	local sec = math.max(0, math.floor(tonumber(totalSec) or 0))
 	local h = math.floor(sec / 3600)
@@ -373,32 +384,11 @@ local function getActiveTeleportDelayRemaining()
 end
 
 local function isDurgaOrFinalStageContext(hrp, model)
+	if isBathariDurgaModel(model) then
+		return true
+	end
 	if routeState.index >= #DUNGEON_WAYPOINTS then
 		return true
-	end
-	if model and model.Name and hasKeyword(model.Name:lower(), KEYWORDS.durgaArea) then
-		return true
-	end
-	local stageText = tostring(state.cachedGuiStage and state.cachedGuiStage.stage or ""):lower()
-	if string.find(stageText, "tingkat 6", 1, true) or string.find(stageText, "durga", 1, true) then
-		return true
-	end
-	local wsTingkat = tostring(Workspace:GetAttribute("DungeonTingkat") or ""):lower()
-	if string.find(wsTingkat, "6", 1, true) or string.find(wsTingkat, "durga", 1, true) then
-		return true
-	end
-	if hrp and hrp.Parent then
-		if state.lastLocName and hasKeyword(state.lastLocName:lower(), KEYWORDS.durgaArea) then
-			return true
-		end
-		for _, child in ipairs(Workspace:GetChildren()) do
-			if child ~= player.Character and hasKeyword(child.Name:lower(), KEYWORDS.durgaArea) then
-				local p = child:IsA("BasePart") and child or (child:IsA("Model") and (child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")) or nil)
-				if p and (hrp.Position - p.Position).Magnitude <= 160 then
-					return true
-				end
-			end
-		end
 	end
 	return false
 end
@@ -2176,17 +2166,6 @@ local function isIndrajitModel(m)
 	return m and m.Parent and string.find(m.Name:lower(), "indrajit", 1, true) ~= nil
 end
 
-local function isBathariDurgaModel(m)
-	if not m or not m.Parent then
-		return false
-	end
-	local n = m.Name:lower()
-	return string.find(n, "bathari durga", 1, true) ~= nil
-		or string.find(n, "batharidurga", 1, true) ~= nil
-		or string.find(n, "bathari_durga", 1, true) ~= nil
-		or string.find(n, "durga", 1, true) ~= nil
-end
-
 local function updateHeightForTarget(targetModel)
 	local normalH = math.clamp(tonumber(cfg.savedHeight) or cfg.defaultHeight, 1, 24)
 	cfg.savedHeight = normalH
@@ -3243,7 +3222,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Trigger 15d Saat Sisa 1 Kalah + Save/Resume Titik)")
+	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Trigger 11.5d Saat Sisa 1 Kalah + Save/Resume Titik)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
