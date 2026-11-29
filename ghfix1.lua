@@ -3068,42 +3068,43 @@ local function logStage(force)
 	end
 end
 
-local function logScanStage1(force)
-	if state.closed then
-		return
-	end
-	local now = os.clock()
-	if not force and (now - state.logS1Print) < 2.0 then
-		return
-	end
-	local _, hrp = getMyChar()
-	local found = {}
-	for _, item in ipairs(app.collectAllAliveEnemyLocations()) do
-		table.insert(found, {
-			name = item.name,
-			hp = math.floor(item.hum.Health),
-			loc = string.format(
-				"Pos(%.0f, %.0f, %.0f) | Parent:%s%s",
-				item.pos.X,
-				item.pos.Y,
-				item.pos.Z,
-				(item.model.Parent and item.model.Parent.Name) or "Workspace",
-				hrp and string.format(" | Jarak: %.0f stud", (hrp.Position - item.pos).Magnitude) or ""
-			),
-		})
-	end
-	state.logS1Print = now
-	local sig = tostring(state.mode) .. "|Count:" .. tostring(#found) .. (#found > 0 and ("|" .. found[1].name .. "|" .. found[1].loc) or "")
-	if force or sig ~= state.logS1Sig then
-		state.logS1Sig = sig
-		pcall(function()
-			print(string.format("[BUTO][SCAN STAGE 1] Ditemukan %d musuh hidup (Mode:%s)", #found, tostring(state.mode)))
-			for idx, entry in ipairs(found) do
-				print(string.format("  #%d %s [HP:%d] -> %s", idx, entry.name, entry.hp, entry.loc))
-			end
-		end)
-	end
-end
+-- [DIMATIKAN / DIJADIKAN COMMENT] Console log [BUTO][SCAN STAGE 1]
+-- local function logScanStage1(force)
+-- 	if state.closed then
+-- 		return
+-- 	end
+-- 	local now = os.clock()
+-- 	if not force and (now - state.logS1Print) < 2.0 then
+-- 		return
+-- 	end
+-- 	local _, hrp = getMyChar()
+-- 	local found = {}
+-- 	for _, item in ipairs(app.collectAllAliveEnemyLocations()) do
+-- 		table.insert(found, {
+-- 			name = item.name,
+-- 			hp = math.floor(item.hum.Health),
+-- 			loc = string.format(
+-- 				"Pos(%.0f, %.0f, %.0f) | Parent:%s%s",
+-- 				item.pos.X,
+-- 				item.pos.Y,
+-- 				item.pos.Z,
+-- 				(item.model.Parent and item.model.Parent.Name) or "Workspace",
+-- 				hrp and string.format(" | Jarak: %.0f stud", (hrp.Position - item.pos).Magnitude) or ""
+-- 			),
+-- 		})
+-- 	end
+-- 	state.logS1Print = now
+-- 	local sig = tostring(state.mode) .. "|Count:" .. tostring(#found) .. (#found > 0 and ("|" .. found[1].name .. "|" .. found[1].loc) or "")
+-- 	if force or sig ~= state.logS1Sig then
+-- 		state.logS1Sig = sig
+-- 		pcall(function()
+-- 			print(string.format("[BUTO][SCAN STAGE 1] Ditemukan %d musuh hidup (Mode:%s)", #found, tostring(state.mode)))
+-- 			for idx, entry in ipairs(found) do
+-- 				print(string.format("  #%d %s [HP:%d] -> %s", idx, entry.name, entry.hp, entry.loc))
+-- 			end
+-- 		end)
+-- 	end
+-- end
 
 -- Init
 task.spawn(scanWorkspaceForEnemies)
@@ -3133,7 +3134,7 @@ xpcall(function()
 	centerMainMenu()
 	logPlayerCoordinate(true)
 	logStage(true)
-	logScanStage1(true)
+	-- logScanStage1(true)
 
 	pcall(function()
 		local connWs = Workspace.AttributeChanged:Connect(handleTrackedAttributeChanged)
@@ -3146,7 +3147,7 @@ xpcall(function()
 		while not state.closed do
 			logPlayerCoordinate(false)
 			logStage(false)
-			logScanStage1(false)
+			-- logScanStage1(false)
 			task.wait(1.0)
 		end
 	end)
