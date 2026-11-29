@@ -30,7 +30,7 @@ local SPAWN_TRIGGER_RADIUS = 45
 local WAYPOINT_SCAN_RADIUS = 300
 local WAYPOINT_ARRIVE_DIST = 22
 local WAYPOINT_CLEAR_DELAY = 3.5
-local TELEPORT_DELAY_DURATION = 15.0
+local TELEPORT_DELAY_DURATION = 11.5
 local SPAWN_RESUME_COOLDOWN = 1.5
 
 local DUNGEON_WAYPOINTS = {
@@ -70,6 +70,7 @@ local DUNGEON_WAYPOINTS = {
 	Vector3.new(-1534.0, 1032.6, 891.6),
 	Vector3.new(-1806.2, 1059.8, 1188.0),
 	Vector3.new(-1454.7, 1062.5, 1385.3),
+	Vector3.new(-1034.5, 1101.4, 1482.6), -- Bathari Durga
 }
 
 local cfg = {
