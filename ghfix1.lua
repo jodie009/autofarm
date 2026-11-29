@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold 15d Sisa 0 + Debug Console + Save/Resume Titik)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Trigger 15d Saat Sisa 1 Kalah + Save/Resume Titik)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -30,7 +30,7 @@ local SPAWN_TRIGGER_RADIUS = 45
 local WAYPOINT_SCAN_RADIUS = 220
 local WAYPOINT_ARRIVE_DIST = 22
 local WAYPOINT_CLEAR_DELAY = 3.5
-local ZERO_ENEMY_TELEPORT_DELAY = 15.0
+local TELEPORT_DELAY_DURATION = 15.0
 local SPAWN_RESUME_COOLDOWN = 1.5
 
 local DUNGEON_WAYPOINTS = {
@@ -115,7 +115,11 @@ local routeState = {
 	savedIndex = 1,
 	lastVisitedIndex = 1,
 	clearedAt = nil,
-	zeroEnemyHoldStart = nil,
+	teleportDelayUntil = 0,
+	teleportDelayReason = "",
+	armedForLastEnemy = false,
+	lastEnemyModel = nil,
+	lastEnemyHum = nil,
 	lastSpawnResumeClock = 0,
 }
 
@@ -181,8 +185,8 @@ local state = {
 	logStagePoll = 0,
 	logS1Sig = nil,
 	logS1Print = 0,
-	logZeroSig = nil,
-	logZeroClock = 0,
+	logDelaySig = nil,
+	logDelayClock = 0,
 }
 
 local collections = {
@@ -261,7 +265,7 @@ local function formatDurationHMS(totalSec)
 	return string.format("%02d:%02d:%02d", h, m, s)
 end
 
-local function parseZeroEnemyFromText(plain)
+local function parseRemainingEnemyFromText(plain)
 	if not plain or plain == "" then
 		return nil
 	end
@@ -270,7 +274,6 @@ local function parseZeroEnemyFromText(plain)
 		or string.match(plain, "musuh%s*tersisa%s*[:%-]?%s*(%d+)")
 		or string.match(plain, "sisa%s*[:%-]?%s*(%d+)")
 		or string.match(plain, "musuh%s*[:%-]?%s*(%d+)")
-		or string.match(plain, "^0%s*/%s*%d+$") and "0"
 	if countStr then
 		return tonumber(countStr)
 	end
@@ -289,7 +292,7 @@ local function getRemainingDungeonEnemiesFromGui()
 			if desc:IsA("TextLabel") or desc:IsA("TextButton") then
 				local plain = tostring(desc.Text or ""):gsub("<[^>]+>", ""):lower()
 				plain = plain:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-				local parsed = parseZeroEnemyFromText(plain)
+				local parsed = parseRemainingEnemyFromText(plain)
 				if parsed ~= nil then
 					return parsed
 				end
@@ -307,51 +310,91 @@ local function getRemainingDungeonEnemiesFromGui()
 	return scanContainer(playerGui)
 end
 
-local function logZeroEnemyDebug(tag, remGui, elapsed, extra)
+local function logTeleportDelay(tag, remainingSec, reason)
 	if state.closed then
 		return
 	end
 	local now = os.clock()
-	local sig = string.format("%s|%s|%d|%s", tostring(tag), tostring(remGui), routeState.index, tostring(extra or ""))
-	if sig == state.logZeroSig and (now - state.logZeroClock) < 1.0 then
+	local sig = string.format("%s|%d|%.1f|%s", tostring(tag), routeState.index, tonumber(remainingSec) or 0, tostring(reason or ""))
+	if sig == state.logDelaySig and (now - state.logDelayClock) < 1.0 then
 		return
 	end
-	state.logZeroSig = sig
-	state.logZeroClock = now
+	state.logDelaySig = sig
+	state.logDelayClock = now
 	pcall(function()
 		print(string.format(
-			"[BUTO][ZERO-TP][%s] Titik:%d/%d | RemGUI:%s | Elapsed:%.2fs / %.1fs%s",
+			"[BUTO][TP-DELAY][%s] Titik:%d/%d | Sisa:%.1fs | %s",
 			tostring(tag),
 			routeState.index,
 			#DUNGEON_WAYPOINTS,
-			tostring(remGui),
-			tonumber(elapsed) or 0,
-			ZERO_ENEMY_TELEPORT_DELAY,
-			(extra and extra ~= "") and (" | " .. tostring(extra)) or ""
+			math.max(0, tonumber(remainingSec) or 0),
+			tostring(reason or "")
 		))
 	end)
 end
 
-local function checkZeroEnemyTeleportPause(statusPrefix)
-	local rem = getRemainingDungeonEnemiesFromGui()
-	if rem == 0 then
-		local now = os.clock()
-		routeState.zeroEnemyHoldStart = routeState.zeroEnemyHoldStart or now
-		local elapsed = now - routeState.zeroEnemyHoldStart
-		local prefix = (statusPrefix and statusPrefix ~= "") and (statusPrefix .. " | ") or ""
-		if elapsed < ZERO_ENEMY_TELEPORT_DELAY then
-			local left = math.max(0.1, ZERO_ENEMY_TELEPORT_DELAY - elapsed)
-			logZeroEnemyDebug("HOLD", rem, elapsed, string.format("SisaJeda:%.1fd", left))
-			return true, string.format("%sGUI sisa musuh 0 -> Tahan TP %.1fd", prefix, left)
+local function startTeleportDelay(durationSec, reason)
+	local dur = math.max(1, tonumber(durationSec) or TELEPORT_DELAY_DURATION)
+	local now = os.clock()
+	routeState.teleportDelayUntil = now + dur
+	routeState.teleportDelayReason = tostring(reason or "Musuh terakhir kalah")
+	routeState.armedForLastEnemy = false
+	routeState.lastEnemyModel = nil
+	routeState.lastEnemyHum = nil
+	logTeleportDelay("START", dur, routeState.teleportDelayReason)
+end
+
+local function getActiveTeleportDelayRemaining()
+	local left = (routeState.teleportDelayUntil or 0) - os.clock()
+	if left > 0 then
+		return left, routeState.teleportDelayReason
+	end
+	if routeState.teleportDelayUntil > 0 then
+		routeState.teleportDelayUntil = 0
+		routeState.teleportDelayReason = ""
+		logTeleportDelay("DONE", 0, "Jeda teleport selesai")
+	end
+	return 0, ""
+end
+
+local function trackLastEnemyDefeat(remGui, currentEnemyModel, currentEnemyHum)
+	if remGui == 1 then
+		routeState.armedForLastEnemy = true
+		if currentEnemyModel and currentEnemyModel.Parent then
+			routeState.lastEnemyModel = currentEnemyModel
+			routeState.lastEnemyHum = currentEnemyHum or (currentEnemyModel:FindFirstChildOfClass("Humanoid") or currentEnemyModel:FindFirstChildWhichIsA("Humanoid", true))
 		end
-		logZeroEnemyDebug("RELEASE", rem, elapsed, "JedaSelesai")
-		return false, nil
+		return
 	end
-	if routeState.zeroEnemyHoldStart ~= nil then
-		logZeroEnemyDebug("RESET", rem, 0, "RemBukan0")
+
+	if not routeState.armedForLastEnemy then
+		return
 	end
-	routeState.zeroEnemyHoldStart = nil
-	return false, nil
+
+	local trackedModel = routeState.lastEnemyModel
+	local trackedHum = routeState.lastEnemyHum
+	local enemyDefeated = false
+
+	if trackedModel then
+		if not trackedModel.Parent then
+			enemyDefeated = true
+		else
+			local h = (trackedHum and trackedHum.Parent) and trackedHum or (trackedModel:FindFirstChildOfClass("Humanoid") or trackedModel:FindFirstChildWhichIsA("Humanoid", true))
+			if not h or h.Health <= 0 then
+				enemyDefeated = true
+			end
+		end
+	elseif remGui == nil or remGui ~= 1 then
+		enemyDefeated = true
+	end
+
+	if enemyDefeated then
+		startTeleportDelay(TELEPORT_DELAY_DURATION, string.format("Musuh terakhir kalah (GUI:%s)", tostring(remGui)))
+	elseif remGui ~= nil and remGui > 1 then
+		routeState.armedForLastEnemy = false
+		routeState.lastEnemyModel = nil
+		routeState.lastEnemyHum = nil
+	end
 end
 
 local function tapPos(pos, allowBottomHud)
@@ -1087,7 +1130,11 @@ local function resetDungeonRoute(startIndex, resetProgress)
 	local idx = math.clamp(startIndex or 1, 1, #DUNGEON_WAYPOINTS)
 	routeState.index = idx
 	routeState.clearedAt = nil
-	routeState.zeroEnemyHoldStart = nil
+	routeState.teleportDelayUntil = 0
+	routeState.teleportDelayReason = ""
+	routeState.armedForLastEnemy = false
+	routeState.lastEnemyModel = nil
+	routeState.lastEnemyHum = nil
 	if resetProgress then
 		routeState.lastVisitedIndex = idx
 		routeState.savedIndex = idx
@@ -1099,7 +1146,6 @@ local function saveCurrentWaypointProgress()
 	routeState.savedIndex = idx
 	routeState.lastVisitedIndex = idx
 	routeState.clearedAt = nil
-	routeState.zeroEnemyHoldStart = nil
 end
 
 local function resetChestRewardLock()
@@ -2278,27 +2324,17 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 	routeState.savedIndex = routeState.index
 
 	local remGui = getRemainingDungeonEnemiesFromGui()
-	if remGui == 0 then
-		local now = os.clock()
-		routeState.zeroEnemyHoldStart = routeState.zeroEnemyHoldStart or now
-		local elapsed = now - routeState.zeroEnemyHoldStart
-		if elapsed < ZERO_ENEMY_TELEPORT_DELAY then
-			local left = math.max(0.1, ZERO_ENEMY_TELEPORT_DELAY - elapsed)
-			state.activeModel = nil
-			state.activePart = nil
-			updateHeightForTarget(nil)
-			restoreExpandedHitboxes()
-			logZeroEnemyDebug("HOLD", remGui, elapsed, string.format("SisaJeda:%.1fd", left))
-			setStatusText(string.format("Titik %d/%d | GUI sisa musuh 0 -> Tahan TP %.1fd", routeState.index, totalWp, left))
-			return
-		else
-			logZeroEnemyDebug("RELEASE", remGui, elapsed, "JedaSelesai")
-		end
-	else
-		if routeState.zeroEnemyHoldStart ~= nil then
-			logZeroEnemyDebug("RESET", remGui, 0, "RemBukan0")
-		end
-		routeState.zeroEnemyHoldStart = nil
+	trackLastEnemyDefeat(remGui, state.activeModel, state.activeModel and (state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)))
+
+	local delayLeft, delayReason = getActiveTeleportDelayRemaining()
+	if delayLeft > 0 then
+		state.activeModel = nil
+		state.activePart = nil
+		updateHeightForTarget(nil)
+		restoreExpandedHitboxes()
+		logTeleportDelay("HOLD", delayLeft, delayReason)
+		setStatusText(string.format("Titik %d/%d | %s -> Jeda TP %.1fd", routeState.index, totalWp, delayReason, delayLeft))
+		return
 	end
 
 	local enemyModel = nil
@@ -2329,6 +2365,11 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		routeState.clearedAt = nil
 		state.activeModel = enemyModel
 		state.activePart = enemyRoot
+		if remGui == 1 then
+			routeState.armedForLastEnemy = true
+			routeState.lastEnemyModel = enemyModel
+			routeState.lastEnemyHum = enemyHum
+		end
 		updateHeightForTarget(enemyModel)
 		applyEnemyHitboxExpansion(enemyModel)
 		teleportToLocation(hrp, enemyRoot.Position)
@@ -2389,7 +2430,11 @@ local function resetFarmRuntimeStates()
 	state.activePart = nil
 	state.lastExpandedModel = nil
 	state.lastHealth = nil
-	routeState.zeroEnemyHoldStart = nil
+	routeState.teleportDelayUntil = 0
+	routeState.teleportDelayReason = ""
+	routeState.armedForLastEnemy = false
+	routeState.lastEnemyModel = nil
+	routeState.lastEnemyHum = nil
 	local _, hrp = getMyChar()
 	if hrp and hrp.Parent then
 		hrp.Anchored = false
@@ -2407,7 +2452,6 @@ local function clearFarmActiveState()
 	state.activeModel = nil
 	state.activePart = nil
 	state.lastHealth = nil
-	routeState.zeroEnemyHoldStart = nil
 	local char, hrp = getMyChar()
 	if hrp and hrp.Parent then
 		hrp.Anchored = false
@@ -2523,7 +2567,6 @@ function scanBatchState.step(char, hrp, hum)
 	local chosen = scanBatchState.queue[1]
 	if chosen and chosen.hum and chosen.hum.Health > 0 then
 		scanBatchState.currentModel = chosen.model
-		routeState.zeroEnemyHoldStart = nil
 		state.activeModel = chosen.model
 		state.activePart = chosen.root
 		updateHeightForTarget(chosen.model)
@@ -2551,11 +2594,6 @@ function scanBatchState.step(char, hrp, hum)
 		updateHeightForTarget(nil)
 		restoreExpandedHitboxes()
 		triggerUltimateIfReady()
-		local zeroPaused, zeroMsg = checkZeroEnemyTeleportPause("Mode Tengah")
-		if zeroPaused then
-			setStatusText(zeroMsg)
-			return
-		end
 		if not scanBatchState.locked and #scanBatchState.queue == 0 then
 			setStatusText("Musuh batch habis -> Scan ulang...")
 		end
@@ -2599,7 +2637,6 @@ local function switchMenuMode(newMode)
 	end
 	state.mode = newMode
 	routeState.clearedAt = nil
-	routeState.zeroEnemyHoldStart = nil
 	scanBatchState.reset()
 	syncMenuTabsUI()
 	local _, hrp = getMyChar()
@@ -2802,7 +2839,6 @@ bindClick(ui.toggleBtn, function()
 		routeState.savedIndex = resumeIdx
 		routeState.lastVisitedIndex = resumeIdx
 		routeState.clearedAt = nil
-		routeState.zeroEnemyHoldStart = nil
 		state.elapsed = 0
 		state.lastTick = os.clock()
 		scanBatchState.reset()
@@ -2936,6 +2972,9 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 		else
 			if not state.spawnResetDoneForVisit and not isNearSpawnOrigin(hrp) and state.activeModel and hasKeyword(state.activeModel.Name:lower(), KEYWORDS.durgaArea) then
 				state.bathariDurgaDefeated = true
+			end
+			if state.mode == "dungeon hijau" and routeState.armedForLastEnemy then
+				startTeleportDelay(TELEPORT_DELAY_DURATION, "Musuh terakhir (1) kalah")
 			end
 			state.activeModel = nil
 			state.activePart = nil
@@ -3128,7 +3167,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Hold 15d Sisa 0 + Debug Console + Save/Resume Titik)")
+	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Trigger 15d Saat Sisa 1 Kalah + Save/Resume Titik)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
