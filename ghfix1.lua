@@ -261,9 +261,11 @@ local function formatDurationHMS(totalSec)
 	return string.format("%02d:%02d:%02d", h, m, s)
 end
 
+local lastKnownRemGui = nil
+
 local function getRemainingDungeonEnemiesFromGui()
 	if not playerGui then
-		return nil
+		return lastKnownRemGui
 	end
 	local function scanContainer(root)
 		for _, desc in ipairs(root:GetDescendants()) do
@@ -271,8 +273,14 @@ local function getRemainingDungeonEnemiesFromGui()
 				local plain = tostring(desc.Text or ""):gsub("<[^>]+>", ""):lower()
 				plain = plain:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
 				local countStr = string.match(plain, "(%d+)%s*musuh%s*tersisa")
+					or string.match(plain, "sisa%s*musuh%s*[:%-]?%s*(%d+)")
+					or string.match(plain, "musuh%s*[:%-]?%s*(%d+)")
 				if countStr then
-					return tonumber(countStr)
+					local val = tonumber(countStr)
+					if val ~= nil then
+						lastKnownRemGui = val
+						return val
+					end
 				end
 			end
 		end
@@ -285,7 +293,11 @@ local function getRemainingDungeonEnemiesFromGui()
 			return found
 		end
 	end
-	return scanContainer(playerGui)
+	local fallbackFound = scanContainer(playerGui)
+	if fallbackFound ~= nil then
+		return fallbackFound
+	end
+	return lastKnownRemGui
 end
 
 local function logZeroEnemyDebug(tag, remGui, elapsed, extra)
@@ -2259,7 +2271,11 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 	routeState.savedIndex = routeState.index
 
 	local remGui = getRemainingDungeonEnemiesFromGui()
-	if remGui == 0 then
+	local nearestModel, _, nearestRoot = findNearestEnemyAround(wpPos, WAYPOINT_SCAN_RADIUS, true)
+	local hasAliveAroundWp = (nearestModel ~= nil and nearestRoot ~= nil)
+
+	local isZeroWave = (remGui == 0) or (lastKnownRemGui ~= nil and lastKnownRemGui > 0 and not hasAliveAroundWp)
+	if isZeroWave then
 		local now = os.clock()
 		routeState.zeroEnemyHoldStart = routeState.zeroEnemyHoldStart or now
 		local elapsed = now - routeState.zeroEnemyHoldStart
@@ -2270,14 +2286,16 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 			updateHeightForTarget(nil)
 			restoreExpandedHitboxes()
 			logZeroEnemyDebug("HOLD", remGui, elapsed, string.format("SisaJeda:%.1fd", left))
-			setStatusText(string.format("Titik %d/%d | Musuh tersisa 0 -> Tahan TP %.1fd", routeState.index, totalWp, left))
+			setStatusText(string.format("Titik %d/%d | Musuh habis (0) -> Tahan TP %.1fd", routeState.index, totalWp, left))
 			return
 		else
+			lastKnownRemGui = nil
+			routeState.zeroEnemyHoldStart = nil
 			logZeroEnemyDebug("RELEASE", remGui, elapsed, "JedaSelesai")
 		end
 	else
 		if routeState.zeroEnemyHoldStart ~= nil then
-			logZeroEnemyDebug("RESET", remGui, 0, "RemBukan0")
+			logZeroEnemyDebug("RESET", remGui, 0, "AdaMusuhBaru")
 		end
 		routeState.zeroEnemyHoldStart = nil
 	end
@@ -3068,7 +3086,7 @@ local function logStage(force)
 	end
 end
 
--- [DIMATIKAN / DIJADIKAN COMMENT] Console log [BUTO][SCAN STAGE 1]
+-- [DIMATIKAN] Console log daftar semua musuh hidup di sekitar
 -- local function logScanStage1(force)
 -- 	if state.closed then
 -- 		return
