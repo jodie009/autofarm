@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan Terintegrasi + Rapi Local + Save/Resume Titik)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold 15d Sisa 0 + Save/Resume Titik)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -265,9 +265,9 @@ local function getRemainingDungeonEnemiesFromGui()
 	end
 	local function scanContainer(root)
 		for _, desc in ipairs(root:GetDescendants()) do
-			if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible then
+			if desc:IsA("TextLabel") or desc:IsA("TextButton") then
 				local plain = tostring(desc.Text or ""):gsub("<[^>]+>", ""):lower()
-				plain = plain:gsub("^%s+", ""):gsub("%s+$", "")
+				plain = plain:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
 				local countStr = string.match(plain, "(%d+)%s*musuh%s*tersisa")
 				if countStr then
 					return tonumber(countStr)
@@ -292,10 +292,10 @@ local function checkZeroEnemyTeleportPause(statusPrefix)
 		local now = os.clock()
 		routeState.zeroEnemyHoldStart = routeState.zeroEnemyHoldStart or now
 		local elapsed = now - routeState.zeroEnemyHoldStart
+		local prefix = (statusPrefix and statusPrefix ~= "") and (statusPrefix .. " | ") or ""
 		if elapsed < ZERO_ENEMY_TELEPORT_DELAY then
 			local left = math.max(0.1, ZERO_ENEMY_TELEPORT_DELAY - elapsed)
-			local prefix = (statusPrefix and statusPrefix ~= "") and (statusPrefix .. " | ") or ""
-			return true, string.format("%sMusuh tersisa 0 -> Jeda TP %.1fd", prefix, left)
+			return true, string.format("%sMusuh tersisa 0 -> Tahan TP %.1fd", prefix, left)
 		end
 		return false, nil
 	end
@@ -2226,10 +2226,22 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 	routeState.lastVisitedIndex = routeState.index
 	routeState.savedIndex = routeState.index
 
-	local zeroPaused, zeroMsg = checkZeroEnemyTeleportPause(string.format("Titik %d/%d", routeState.index, totalWp))
-	if zeroPaused then
-		setStatusText(zeroMsg)
-		return
+	local remGui = getRemainingDungeonEnemiesFromGui()
+	if remGui == 0 then
+		local now = os.clock()
+		routeState.zeroEnemyHoldStart = routeState.zeroEnemyHoldStart or now
+		local elapsed = now - routeState.zeroEnemyHoldStart
+		if elapsed < ZERO_ENEMY_TELEPORT_DELAY then
+			local left = math.max(0.1, ZERO_ENEMY_TELEPORT_DELAY - elapsed)
+			state.activeModel = nil
+			state.activePart = nil
+			updateHeightForTarget(nil)
+			restoreExpandedHitboxes()
+			setStatusText(string.format("Titik %d/%d | Musuh tersisa 0 -> Tahan TP %.1fd", routeState.index, totalWp, left))
+			return
+		end
+	else
+		routeState.zeroEnemyHoldStart = nil
 	end
 
 	local enemyModel = nil
@@ -2258,7 +2270,6 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 
 	if enemyModel and enemyRoot and enemyHum and enemyHum.Health > 0 then
 		routeState.clearedAt = nil
-		routeState.zeroEnemyHoldStart = nil
 		state.activeModel = enemyModel
 		state.activePart = enemyRoot
 		updateHeightForTarget(enemyModel)
@@ -2282,17 +2293,17 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		return
 	end
 
+	state.activeModel = nil
+	state.activePart = nil
+	updateHeightForTarget(nil)
+	restoreExpandedHitboxes()
+
 	if (hrp.Position - wpPos).Magnitude > WAYPOINT_ARRIVE_DIST then
 		routeState.clearedAt = nil
 		teleportToLocation(hrp, wpPos)
 		setStatusText(string.format("TP Titik %d/%d (%.0f, %.0f, %.0f)", routeState.index, totalWp, wpPos.X, wpPos.Y, wpPos.Z))
 		return
 	end
-
-	state.activeModel = nil
-	state.activePart = nil
-	updateHeightForTarget(nil)
-	restoreExpandedHitboxes()
 
 	local now = os.clock()
 	routeState.clearedAt = routeState.clearedAt or now
@@ -3099,7 +3110,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Waypoint Jembatan Terintegrasi + Rapi Local + Save/Resume Titik)")
+	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Hold 15d Sisa 0 + Save/Resume Titik)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
