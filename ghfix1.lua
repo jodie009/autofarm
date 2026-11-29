@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold 15d Sisa 0 + Save/Resume Titik)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold 15d Sisa 0 + Debug Console + Save/Resume Titik)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -27,7 +27,7 @@ local TXT_SZ = 11
 local SPAWN_ORIGIN_POS = Vector3.new(0.0, 204.5, 0.0)
 local SPAWN_TRIGGER_RADIUS = 45
 
-local WAYPOINT_SCAN_RADIUS = 300
+local WAYPOINT_SCAN_RADIUS = 220
 local WAYPOINT_ARRIVE_DIST = 22
 local WAYPOINT_CLEAR_DELAY = 3.5
 local ZERO_ENEMY_TELEPORT_DELAY = 15.0
@@ -181,6 +181,8 @@ local state = {
 	logStagePoll = 0,
 	logS1Sig = nil,
 	logS1Print = 0,
+	logZeroSig = nil,
+	logZeroClock = 0,
 }
 
 local collections = {
@@ -286,6 +288,31 @@ local function getRemainingDungeonEnemiesFromGui()
 	return scanContainer(playerGui)
 end
 
+local function logZeroEnemyDebug(tag, remGui, elapsed, extra)
+	if state.closed then
+		return
+	end
+	local now = os.clock()
+	local sig = string.format("%s|%s|%d|%s", tostring(tag), tostring(remGui), routeState.index, tostring(extra or ""))
+	if sig == state.logZeroSig and (now - state.logZeroClock) < 1.0 then
+		return
+	end
+	state.logZeroSig = sig
+	state.logZeroClock = now
+	pcall(function()
+		print(string.format(
+			"[BUTO][ZERO-TP][%s] Titik:%d/%d | RemGUI:%s | Elapsed:%.2fs / %.1fs%s",
+			tostring(tag),
+			routeState.index,
+			#DUNGEON_WAYPOINTS,
+			tostring(remGui),
+			tonumber(elapsed) or 0,
+			ZERO_ENEMY_TELEPORT_DELAY,
+			(extra and extra ~= "") and (" | " .. tostring(extra)) or ""
+		))
+	end)
+end
+
 local function checkZeroEnemyTeleportPause(statusPrefix)
 	local rem = getRemainingDungeonEnemiesFromGui()
 	if rem == 0 then
@@ -295,9 +322,14 @@ local function checkZeroEnemyTeleportPause(statusPrefix)
 		local prefix = (statusPrefix and statusPrefix ~= "") and (statusPrefix .. " | ") or ""
 		if elapsed < ZERO_ENEMY_TELEPORT_DELAY then
 			local left = math.max(0.1, ZERO_ENEMY_TELEPORT_DELAY - elapsed)
+			logZeroEnemyDebug("HOLD", rem, elapsed, string.format("SisaJeda:%.1fd", left))
 			return true, string.format("%sMusuh tersisa 0 -> Tahan TP %.1fd", prefix, left)
 		end
+		logZeroEnemyDebug("RELEASE", rem, elapsed, "JedaSelesai")
 		return false, nil
+	end
+	if routeState.zeroEnemyHoldStart ~= nil then
+		logZeroEnemyDebug("RESET", rem, 0, "RemBukan0")
 	end
 	routeState.zeroEnemyHoldStart = nil
 	return false, nil
@@ -2237,10 +2269,16 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 			state.activePart = nil
 			updateHeightForTarget(nil)
 			restoreExpandedHitboxes()
+			logZeroEnemyDebug("HOLD", remGui, elapsed, string.format("SisaJeda:%.1fd", left))
 			setStatusText(string.format("Titik %d/%d | Musuh tersisa 0 -> Tahan TP %.1fd", routeState.index, totalWp, left))
 			return
+		else
+			logZeroEnemyDebug("RELEASE", remGui, elapsed, "JedaSelesai")
 		end
 	else
+		if routeState.zeroEnemyHoldStart ~= nil then
+			logZeroEnemyDebug("RESET", remGui, 0, "RemBukan0")
+		end
 		routeState.zeroEnemyHoldStart = nil
 	end
 
@@ -2300,6 +2338,7 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 
 	if (hrp.Position - wpPos).Magnitude > WAYPOINT_ARRIVE_DIST then
 		routeState.clearedAt = nil
+		logZeroEnemyDebug("TP_WP", remGui, 0, string.format("MenujuTitik:%d", routeState.index))
 		teleportToLocation(hrp, wpPos)
 		setStatusText(string.format("TP Titik %d/%d (%.0f, %.0f, %.0f)", routeState.index, totalWp, wpPos.X, wpPos.Y, wpPos.Z))
 		return
@@ -2318,10 +2357,12 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		routeState.index += 1
 		routeState.lastVisitedIndex = routeState.index
 		routeState.savedIndex = routeState.index
+		logZeroEnemyDebug("NEXT_WP", remGui, 0, string.format("LanjutKe:%d", routeState.index))
 		teleportToLocation(hrp, DUNGEON_WAYPOINTS[routeState.index])
 		setStatusText(string.format("Lanjut ke Titik %d/%d", routeState.index, totalWp))
 	else
 		resetDungeonRoute(1, true)
+		logZeroEnemyDebug("LOOP_WP", remGui, 0, "UlangTitik1")
 		teleportToLocation(hrp, DUNGEON_WAYPOINTS[1])
 		setStatusText(string.format("Rute %d/%d selesai -> Ulang dari Titik 1/%d", totalWp, totalWp, totalWp))
 	end
@@ -3110,7 +3151,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Hold 15d Sisa 0 + Save/Resume Titik)")
+	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Hold 15d Sisa 0 + Debug Console + Save/Resume Titik)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
