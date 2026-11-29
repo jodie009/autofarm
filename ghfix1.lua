@@ -226,6 +226,19 @@ local function getMyChar()
 	return c, hrp, hum
 end
 
+local function isNearSpawnOrigin(hrp)
+	return hrp and hrp.Parent and (hrp.Position - SPAWN_ORIGIN_POS).Magnitude <= SPAWN_TRIGGER_RADIUS
+end
+
+local function setStatusText(txt)
+	if type(txt) == "string" and txt ~= "" then
+		state.statusLine = txt
+	end
+	if app and app.renderStatusPanel then
+		app.renderStatusPanel()
+	end
+end
+
 local function bindClick(btn, fn)
 	if not btn then
 		return
@@ -1143,13 +1156,6 @@ app.renderStatusPanel = function()
 	end
 end
 
-local function setStatusText(txt)
-	if type(txt) == "string" and txt ~= "" then
-		state.statusLine = txt
-	end
-	app.renderStatusPanel()
-end
-
 app.refreshHistoryMenuUI = function()
 	if state.closed or not ui.historyScroll or not ui.historyScroll.Parent then
 		return
@@ -1215,10 +1221,6 @@ local function resetChestRewardLock()
 	state.pendingRewardCandidate = nil
 	state.pendingRewardObj = nil
 	state.pendingRewardToken += 1
-end
-
-local function isNearSpawnOrigin(hrp)
-	return hrp and hrp.Parent and (hrp.Position - SPAWN_ORIGIN_POS).Magnitude <= SPAWN_TRIGGER_RADIUS
 end
 
 local function resetStateOnReturnToSpawn()
