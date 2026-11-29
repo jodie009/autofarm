@@ -443,11 +443,11 @@ local function trackLastEnemyDefeat(remGui, currentEnemyModel, currentEnemyHum)
 	end
 
 	if enemyDefeated then
-		local _, myHrp = getMyChar()
-		if isDurgaOrFinalStageContext(myHrp, trackedModel or currentEnemyModel) then
-			routeState.armedForLastEnemy = false
-			routeState.lastEnemyModel = nil
-			routeState.lastEnemyHum = nil
+		routeState.armedForLastEnemy = false
+		routeState.lastEnemyModel = nil
+		routeState.lastEnemyHum = nil
+		if state.bathariDurgaDefeated then
+			local _, myHrp = getMyChar()
 			activateDurgaDefeatHold(myHrp, "Bathari Durga kalah -> Stop TP waypoint, tunggu kembali ke spawn...")
 			return
 		end
