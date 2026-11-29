@@ -261,26 +261,35 @@ local function formatDurationHMS(totalSec)
 	return string.format("%02d:%02d:%02d", h, m, s)
 end
 
-local lastKnownRemGui = nil
+local function parseZeroEnemyFromText(plain)
+	if not plain or plain == "" then
+		return nil
+	end
+	local countStr = string.match(plain, "(%d+)%s*musuh%s*tersisa")
+		or string.match(plain, "sisa%s*musuh%s*[:%-]?%s*(%d+)")
+		or string.match(plain, "musuh%s*tersisa%s*[:%-]?%s*(%d+)")
+		or string.match(plain, "musuh%s*[:%-]?%s*(%d+)")
+	if countStr then
+		return tonumber(countStr)
+	end
+	if string.find(plain, "musuh", 1, true) and (string.find(plain, "habis", 1, true) or string.find(plain, "selesai", 1, true) or string.find(plain, "bersih", 1, true)) then
+		return 0
+	end
+	return nil
+end
 
 local function getRemainingDungeonEnemiesFromGui()
 	if not playerGui then
-		return lastKnownRemGui
+		return nil
 	end
 	local function scanContainer(root)
 		for _, desc in ipairs(root:GetDescendants()) do
 			if desc:IsA("TextLabel") or desc:IsA("TextButton") then
 				local plain = tostring(desc.Text or ""):gsub("<[^>]+>", ""):lower()
 				plain = plain:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-				local countStr = string.match(plain, "(%d+)%s*musuh%s*tersisa")
-					or string.match(plain, "sisa%s*musuh%s*[:%-]?%s*(%d+)")
-					or string.match(plain, "musuh%s*[:%-]?%s*(%d+)")
-				if countStr then
-					local val = tonumber(countStr)
-					if val ~= nil then
-						lastKnownRemGui = val
-						return val
-					end
+				local parsed = parseZeroEnemyFromText(plain)
+				if parsed ~= nil then
+					return parsed
 				end
 			end
 		end
@@ -293,11 +302,7 @@ local function getRemainingDungeonEnemiesFromGui()
 			return found
 		end
 	end
-	local fallbackFound = scanContainer(playerGui)
-	if fallbackFound ~= nil then
-		return fallbackFound
-	end
-	return lastKnownRemGui
+	return scanContainer(playerGui)
 end
 
 local function logZeroEnemyDebug(tag, remGui, elapsed, extra)
@@ -335,7 +340,7 @@ local function checkZeroEnemyTeleportPause(statusPrefix)
 		if elapsed < ZERO_ENEMY_TELEPORT_DELAY then
 			local left = math.max(0.1, ZERO_ENEMY_TELEPORT_DELAY - elapsed)
 			logZeroEnemyDebug("HOLD", rem, elapsed, string.format("SisaJeda:%.1fd", left))
-			return true, string.format("%sMusuh tersisa 0 -> Tahan TP %.1fd", prefix, left)
+			return true, string.format("%sGUI sisa musuh 0 -> Tahan TP %.1fd", prefix, left)
 		end
 		logZeroEnemyDebug("RELEASE", rem, elapsed, "JedaSelesai")
 		return false, nil
@@ -2271,11 +2276,7 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 	routeState.savedIndex = routeState.index
 
 	local remGui = getRemainingDungeonEnemiesFromGui()
-	local nearestModel, _, nearestRoot = findNearestEnemyAround(wpPos, WAYPOINT_SCAN_RADIUS, true)
-	local hasAliveAroundWp = (nearestModel ~= nil and nearestRoot ~= nil)
-
-	local isZeroWave = (remGui == 0) or (lastKnownRemGui ~= nil and lastKnownRemGui > 0 and not hasAliveAroundWp)
-	if isZeroWave then
+	if remGui == 0 then
 		local now = os.clock()
 		routeState.zeroEnemyHoldStart = routeState.zeroEnemyHoldStart or now
 		local elapsed = now - routeState.zeroEnemyHoldStart
@@ -2286,16 +2287,14 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 			updateHeightForTarget(nil)
 			restoreExpandedHitboxes()
 			logZeroEnemyDebug("HOLD", remGui, elapsed, string.format("SisaJeda:%.1fd", left))
-			setStatusText(string.format("Titik %d/%d | Musuh habis (0) -> Tahan TP %.1fd", routeState.index, totalWp, left))
+			setStatusText(string.format("Titik %d/%d | GUI sisa musuh 0 -> Tahan TP %.1fd", routeState.index, totalWp, left))
 			return
 		else
-			lastKnownRemGui = nil
-			routeState.zeroEnemyHoldStart = nil
 			logZeroEnemyDebug("RELEASE", remGui, elapsed, "JedaSelesai")
 		end
 	else
 		if routeState.zeroEnemyHoldStart ~= nil then
-			logZeroEnemyDebug("RESET", remGui, 0, "AdaMusuhBaru")
+			logZeroEnemyDebug("RESET", remGui, 0, "RemBukan0")
 		end
 		routeState.zeroEnemyHoldStart = nil
 	end
