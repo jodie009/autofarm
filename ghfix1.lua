@@ -41,7 +41,7 @@ local DUNGEON_WAYPOINTS = {
 	Vector3.new(1489.0, 304.4, -902.0),
 	Vector3.new(1114.5, 351.8, -1183.1),
 	Vector3.new(721.3, 351.4, -1091.5),
-	Vector3.new(584.0, 351.0, -1143.0), -- Jembatan 1
+	Vector3.new(441.1, 347.2, -1249.6), -- Jembatan 1
 	Vector3.new(156.0, 380.6, -1434.8),
 	Vector3.new(-276.8, 397.6, -1311.9),
 	Vector3.new(-620.0, 449.3, -1533.3),
