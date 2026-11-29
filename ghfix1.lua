@@ -268,7 +268,9 @@ local function parseZeroEnemyFromText(plain)
 	local countStr = string.match(plain, "(%d+)%s*musuh%s*tersisa")
 		or string.match(plain, "sisa%s*musuh%s*[:%-]?%s*(%d+)")
 		or string.match(plain, "musuh%s*tersisa%s*[:%-]?%s*(%d+)")
+		or string.match(plain, "sisa%s*[:%-]?%s*(%d+)")
 		or string.match(plain, "musuh%s*[:%-]?%s*(%d+)")
+		or string.match(plain, "^0%s*/%s*%d+$") and "0"
 	if countStr then
 		return tonumber(countStr)
 	end
@@ -2355,7 +2357,6 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 
 	if (hrp.Position - wpPos).Magnitude > WAYPOINT_ARRIVE_DIST then
 		routeState.clearedAt = nil
-		logZeroEnemyDebug("TP_WP", remGui, 0, string.format("MenujuTitik:%d", routeState.index))
 		teleportToLocation(hrp, wpPos)
 		setStatusText(string.format("TP Titik %d/%d (%.0f, %.0f, %.0f)", routeState.index, totalWp, wpPos.X, wpPos.Y, wpPos.Z))
 		return
@@ -2374,12 +2375,10 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		routeState.index += 1
 		routeState.lastVisitedIndex = routeState.index
 		routeState.savedIndex = routeState.index
-		logZeroEnemyDebug("NEXT_WP", remGui, 0, string.format("LanjutKe:%d", routeState.index))
 		teleportToLocation(hrp, DUNGEON_WAYPOINTS[routeState.index])
 		setStatusText(string.format("Lanjut ke Titik %d/%d", routeState.index, totalWp))
 	else
 		resetDungeonRoute(1, true)
-		logZeroEnemyDebug("LOOP_WP", remGui, 0, "UlangTitik1")
 		teleportToLocation(hrp, DUNGEON_WAYPOINTS[1])
 		setStatusText(string.format("Rute %d/%d selesai -> Ulang dari Titik 1/%d", totalWp, totalWp, totalWp))
 	end
@@ -3085,44 +3084,6 @@ local function logStage(force)
 	end
 end
 
--- [DIMATIKAN] Console log daftar semua musuh hidup di sekitar
--- local function logScanStage1(force)
--- 	if state.closed then
--- 		return
--- 	end
--- 	local now = os.clock()
--- 	if not force and (now - state.logS1Print) < 2.0 then
--- 		return
--- 	end
--- 	local _, hrp = getMyChar()
--- 	local found = {}
--- 	for _, item in ipairs(app.collectAllAliveEnemyLocations()) do
--- 		table.insert(found, {
--- 			name = item.name,
--- 			hp = math.floor(item.hum.Health),
--- 			loc = string.format(
--- 				"Pos(%.0f, %.0f, %.0f) | Parent:%s%s",
--- 				item.pos.X,
--- 				item.pos.Y,
--- 				item.pos.Z,
--- 				(item.model.Parent and item.model.Parent.Name) or "Workspace",
--- 				hrp and string.format(" | Jarak: %.0f stud", (hrp.Position - item.pos).Magnitude) or ""
--- 			),
--- 		})
--- 	end
--- 	state.logS1Print = now
--- 	local sig = tostring(state.mode) .. "|Count:" .. tostring(#found) .. (#found > 0 and ("|" .. found[1].name .. "|" .. found[1].loc) or "")
--- 	if force or sig ~= state.logS1Sig then
--- 		state.logS1Sig = sig
--- 		pcall(function()
--- 			print(string.format("[BUTO][SCAN STAGE 1] Ditemukan %d musuh hidup (Mode:%s)", #found, tostring(state.mode)))
--- 			for idx, entry in ipairs(found) do
--- 				print(string.format("  #%d %s [HP:%d] -> %s", idx, entry.name, entry.hp, entry.loc))
--- 			end
--- 		end)
--- 	end
--- end
-
 -- Init
 task.spawn(scanWorkspaceForEnemies)
 
@@ -3151,7 +3112,6 @@ xpcall(function()
 	centerMainMenu()
 	logPlayerCoordinate(true)
 	logStage(true)
-	-- logScanStage1(true)
 
 	pcall(function()
 		local connWs = Workspace.AttributeChanged:Connect(handleTrackedAttributeChanged)
@@ -3164,7 +3124,6 @@ xpcall(function()
 		while not state.closed do
 			logPlayerCoordinate(false)
 			logStage(false)
-			-- logScanStage1(false)
 			task.wait(1.0)
 		end
 	end)
