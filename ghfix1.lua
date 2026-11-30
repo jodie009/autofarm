@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga Sampai Spawn + Save/Resume Titik)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga Sampai Spawn + Srigala Kresna Stop Next WP + Save/Resume Titik)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -125,6 +125,18 @@ local routeState = {
 	lastEnemyModel = nil,
 	lastEnemyHum = nil,
 	lastSpawnResumeClock = 0,
+}
+
+local srigalaHoldState = {
+	activeModel = nil,
+	activeHum = nil,
+	resumeIndex = nil,
+}
+
+local durgaWatchState = {
+	lastAksi = nil,
+	lastAksiDur = nil,
+	lastDodgeClock = 0,
 }
 
 local state = {
@@ -307,6 +319,20 @@ local function isBathariDurgaModel(m)
 	return false
 end
 
+local function isSrigalaKresnaModel(model)
+	if not model or not model.Parent or isExcludedTarget(model, nil) then
+		return false
+	end
+	local jenis = tostring(model:GetAttribute("Jenis") or ""):lower()
+	local rig = tostring(model:GetAttribute("Rig") or ""):lower()
+	if jenis == "srigala_kresna" or string.find(jenis, "srigala", 1, true) or string.find(rig, "srigala", 1, true) then
+		return true
+	end
+	local n = model.Name:lower()
+	return string.find(n, "serigala kresna", 1, true) ~= nil
+		or string.find(n, "srigala kresna", 1, true) ~= nil
+end
+
 local function hasAliveBathariDurga()
 	local musuhFolder = Workspace:FindFirstChild("Musuh")
 	if musuhFolder then
@@ -325,6 +351,17 @@ local function hasAliveBathariDurga()
 		end
 	end
 	return false, nil
+end
+
+local function getBathariDurgaActiveModel()
+	local alive, model = hasAliveBathariDurga()
+	if alive and model then
+		local hum = model:FindFirstChildOfClass("Humanoid") or model:FindFirstChildWhichIsA("Humanoid", true)
+		if hum and hum.Health > 0 then
+			return model, hum
+		end
+	end
+	return nil, nil
 end
 
 local function isAtDurgaPeakArea(hrp)
@@ -414,7 +451,7 @@ local function logTeleportDelay(tag, remainingSec, reason)
 end
 
 local function startTeleportDelay(durationSec, reason)
-	if state.holdUntilSpawn or state.bathariDurgaDefeated then
+	if state.holdUntilSpawn or state.bathariDurgaDefeated or srigalaHoldState.activeModel ~= nil or srigalaHoldState.resumeIndex ~= nil then
 		return
 	end
 	local dur = math.max(1, tonumber(durationSec) or TELEPORT_DELAY_DURATION)
@@ -428,7 +465,7 @@ local function startTeleportDelay(durationSec, reason)
 end
 
 local function getActiveTeleportDelayRemaining()
-	if state.holdUntilSpawn or state.bathariDurgaDefeated then
+	if state.holdUntilSpawn or state.bathariDurgaDefeated or srigalaHoldState.activeModel ~= nil or srigalaHoldState.resumeIndex ~= nil then
 		routeState.teleportDelayUntil = 0
 		routeState.teleportDelayReason = ""
 		return 0, ""
@@ -1268,6 +1305,9 @@ local function resetDungeonRoute(startIndex, resetProgress)
 	routeState.armedForLastEnemy = false
 	routeState.lastEnemyModel = nil
 	routeState.lastEnemyHum = nil
+	srigalaHoldState.activeModel = nil
+	srigalaHoldState.activeHum = nil
+	srigalaHoldState.resumeIndex = nil
 	if resetProgress then
 		routeState.lastVisitedIndex = idx
 		routeState.savedIndex = idx
@@ -1275,7 +1315,7 @@ local function resetDungeonRoute(startIndex, resetProgress)
 end
 
 local function saveCurrentWaypointProgress()
-	local idx = math.clamp(routeState.index or routeState.lastVisitedIndex or routeState.savedIndex or 1, 1, #DUNGEON_WAYPOINTS)
+	local idx = math.clamp(srigalaHoldState.resumeIndex or routeState.index or routeState.lastVisitedIndex or routeState.savedIndex or 1, 1, #DUNGEON_WAYPOINTS)
 	routeState.savedIndex = idx
 	routeState.lastVisitedIndex = idx
 	routeState.clearedAt = nil
@@ -1290,6 +1330,9 @@ end
 
 local function resetStateOnReturnToSpawn()
 	clearDurgaDefeatHold()
+	srigalaHoldState.activeModel = nil
+	srigalaHoldState.activeHum = nil
+	srigalaHoldState.resumeIndex = nil
 	state.lastLocName = nil
 	resetChestRewardLock()
 end
@@ -2157,9 +2200,110 @@ local function lockSlotOneWeapon(char, hum)
 	return currentTool
 end
 
+local function getTargetRoot(model)
+	if not model then
+		return nil
+	end
+	local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("HumanoidRootPart", true)
+	if hrp and hrp:IsA("BasePart") then
+		return hrp
+	end
+	if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") then
+		return model.PrimaryPart
+	end
+	for _, partName in ipairs({ "UpperTorso", "Torso", "Head" }) do
+		local p = model:FindFirstChild(partName) or model:FindFirstChild(partName, true)
+		if p and p:IsA("BasePart") then
+			return p
+		end
+	end
+	return model:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function isDurgaAttacking(durgaModel, hrp)
+	if not durgaModel or not durgaModel.Parent or not hrp or not hrp.Parent then
+		return false, ""
+	end
+	local root = getTargetRoot(durgaModel)
+	local dist = root and (root.Position - hrp.Position).Magnitude or math.huge
+	local aksi = tostring(durgaModel:GetAttribute("Aksi") or "")
+	local aksiDur = tonumber(durgaModel:GetAttribute("AksiDur")) or 0
+	local stunned = durgaModel:GetAttribute("Stunned") == true
+
+	local aksiChanged = (aksi ~= "" and aksi:lower() ~= "diam" and aksi ~= durgaWatchState.lastAksi)
+	local durChanged = (aksiDur > 0 and aksiDur ~= durgaWatchState.lastAksiDur and aksi:lower() ~= "diam")
+
+	durgaWatchState.lastAksi = aksi
+	durgaWatchState.lastAksiDur = aksiDur
+
+	if stunned then
+		return false, ""
+	end
+
+	if dist <= 28 and (aksiChanged or durChanged or (aksi ~= "" and aksi:lower() ~= "diam" and aksiDur > 0)) then
+		return true, string.format("Aksi:%s Dur:%.2f Jarak:%.0f", aksi, aksiDur, dist)
+	end
+
+	if root and dist <= 18 then
+		local dirToPlayer = (hrp.Position - root.Position)
+		if dirToPlayer.Magnitude > 0.01 then
+			local facingDot = root.CFrame.LookVector:Dot(dirToPlayer.Unit)
+			if facingDot > 0.72 and aksi:lower() ~= "diam" then
+				return true, string.format("Hadap:%.2f Aksi:%s", facingDot, aksi)
+			end
+		end
+	end
+
+	return false, ""
+end
+
+local function triggerBathariDurgaDodge(hrp, hum)
+	if state.closed or not cfg.autoDodge or not hrp or not hum or hum.Health <= 0 then
+		return false
+	end
+	local durgaModel, durgaHum = getBathariDurgaActiveModel()
+	if not durgaModel or not durgaHum or durgaHum.Health <= 0 then
+		return false
+	end
+	local now = os.clock()
+	local cooldown = math.max(0.45, (tonumber(cfg.dodgeCooldown) or 1.1) * 0.65)
+	if (now - durgaWatchState.lastDodgeClock) < cooldown then
+		return false
+	end
+	local curHp = hum.Health
+	local hpDropped = (state.lastHealth ~= nil and curHp < state.lastHealth)
+	state.lastHealth = curHp
+
+	local attacking, reason = isDurgaAttacking(durgaModel, hrp)
+	if not attacking and not hpDropped then
+		return false
+	end
+
+	durgaWatchState.lastDodgeClock = now
+	state.lastDodge = now
+	if VIM and cfg.dodgeKey then
+		pcall(function()
+			VIM:SendKeyEvent(true, cfg.dodgeKey, false, game)
+			task.delay(0.04, function()
+				pcall(function()
+					VIM:SendKeyEvent(false, cfg.dodgeKey, false, game)
+				end)
+			end)
+		end)
+		pcall(function()
+			print(string.format("[BUTO][DURGA-DODGE] Tombol %s ditekan | %s", tostring(cfg.dodgeKey and cfg.dodgeKey.Name or "Q"), hpDropped and "HP turun" or reason))
+		end)
+		return true
+	end
+	return false
+end
+
 local function triggerAutoDodge(hrp, hum)
 	if state.closed or not cfg.autoDodge or not hrp or not hum or (os.clock() - state.lastDodge) < cfg.dodgeCooldown then
 		return false
+	end
+	if triggerBathariDurgaDodge(hrp, hum) then
+		return true
 	end
 	local curHp = hum.Health
 	local hit = (state.lastHealth ~= nil and curHp < state.lastHealth)
@@ -2280,26 +2424,6 @@ local function updateHeightForTarget(targetModel)
 	end
 end
 
-local function getTargetRoot(model)
-	if not model then
-		return nil
-	end
-	local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("HumanoidRootPart", true)
-	if hrp and hrp:IsA("BasePart") then
-		return hrp
-	end
-	if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") then
-		return model.PrimaryPart
-	end
-	for _, partName in ipairs({ "UpperTorso", "Torso", "Head" }) do
-		local p = model:FindFirstChild(partName) or model:FindFirstChild(partName, true)
-		if p and p:IsA("BasePart") then
-			return p
-		end
-	end
-	return model:FindFirstChildWhichIsA("BasePart", true)
-end
-
 local function findEnemyModelAncestor(inst)
 	local cur = inst and inst.Parent
 	while cur and cur ~= Workspace do
@@ -2350,8 +2474,7 @@ local function refreshEnemyCache(force)
 					root = root,
 					isKumbakarna = isKumbakarnaModel(obj),
 					isIndrajit = isIndrajitModel(obj),
-					isSrigala = string.find(nLow, "srigala kresna", 1, true) ~= nil
-						or string.find(nLow, "serigala kresna", 1, true) ~= nil
+					isSrigala = isSrigalaKresnaModel(obj)
 						or string.find(nLow, "srigala seta", 1, true) ~= nil
 						or string.find(nLow, "serigala seta", 1, true) ~= nil,
 					isDurga = isDurga,
@@ -2361,6 +2484,44 @@ local function refreshEnemyCache(force)
 	end
 	collections.cachedEnemyEntries = list
 	return list
+end
+
+local function findAliveSrigalaKresna()
+	local musuhFolder = Workspace:FindFirstChild("Musuh")
+	if musuhFolder then
+		for _, child in ipairs(musuhFolder:GetChildren()) do
+			if isSrigalaKresnaModel(child) then
+				local hum = child:FindFirstChildOfClass("Humanoid") or child:FindFirstChildWhichIsA("Humanoid", true)
+				if hum and hum.Health > 0 then
+					return child, hum
+				end
+			end
+		end
+	end
+	for _, entry in ipairs(collections.cachedEnemyEntries) do
+		if entry.model and entry.model.Parent and isSrigalaKresnaModel(entry.model) and entry.hum and entry.hum.Health > 0 then
+			return entry.model, entry.hum
+		end
+	end
+	for _, entry in ipairs(refreshEnemyCache(false)) do
+		if entry.model and entry.model.Parent and isSrigalaKresnaModel(entry.model) and entry.hum and entry.hum.Health > 0 then
+			return entry.model, entry.hum
+		end
+	end
+	return nil, nil
+end
+
+local function clearSrigalaKresnaHold()
+	local savedIdx = srigalaHoldState.resumeIndex
+	srigalaHoldState.activeModel = nil
+	srigalaHoldState.activeHum = nil
+	srigalaHoldState.resumeIndex = nil
+	if savedIdx then
+		local clamped = math.clamp(savedIdx, 1, #DUNGEON_WAYPOINTS)
+		routeState.index = clamped
+		routeState.savedIndex = clamped
+		routeState.lastVisitedIndex = clamped
+	end
 end
 
 app.collectAllAliveEnemyLocations = function()
@@ -2450,6 +2611,54 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 			))
 			return
 		end
+	end
+
+	-- Stop next waypoint saat Srigala Kresna terdeteksi; lanjut dari titik waypoint terakhir setelah kalah
+	local srigalaModel, srigalaHum = findAliveSrigalaKresna()
+	if srigalaModel and srigalaHum and srigalaHum.Health > 0 then
+		if not srigalaHoldState.resumeIndex then
+			srigalaHoldState.resumeIndex = routeState.savedIndex or routeState.lastVisitedIndex or routeState.index or 1
+		end
+		srigalaHoldState.activeModel = srigalaModel
+		srigalaHoldState.activeHum = srigalaHum
+		routeState.clearedAt = nil
+		routeState.teleportDelayUntil = 0
+		routeState.teleportDelayReason = ""
+
+		local srigalaRoot = getTargetRoot(srigalaModel)
+		if srigalaRoot and srigalaRoot.Parent then
+			state.activeModel = srigalaModel
+			state.activePart = srigalaRoot
+			updateHeightForTarget(srigalaModel)
+			applyEnemyHitboxExpansion(srigalaModel)
+			teleportToLocation(hrp, srigalaRoot.Position)
+			setStatusText(string.format(
+				"[STOP NEXT WP | Srigala Kresna] Titik %d/%d (%.0fm)\nTool: %s | Atas: %d%s",
+				srigalaHoldState.resumeIndex,
+				totalWp,
+				(hrp.Position - srigalaRoot.Position).Magnitude,
+				tool and tool.Name or "None",
+				cfg.height,
+				dodged and " | DODGE" or ""
+			))
+			if tool then
+				pcall(function() tool:Activate() end)
+			end
+			tapPos(cfg.kerisPos)
+		else
+			setStatusText(string.format("Serigala Kresna terdeteksi -> Stop next waypoint (Titik %d/%d)", srigalaHoldState.resumeIndex, totalWp))
+		end
+		return
+	elseif srigalaHoldState.activeModel ~= nil or srigalaHoldState.resumeIndex ~= nil then
+		local resumedFrom = math.clamp(srigalaHoldState.resumeIndex or routeState.savedIndex or routeState.index or 1, 1, totalWp)
+		clearSrigalaKresnaHold()
+		routeState.clearedAt = nil
+		local resumePos = DUNGEON_WAYPOINTS[resumedFrom]
+		if resumePos then
+			teleportToLocation(hrp, resumePos)
+		end
+		setStatusText(string.format("Srigala Kresna kalah -> Lanjut dari Titik %d/%d", resumedFrom, totalWp))
+		return
 	end
 
 	local remGui = getRemainingDungeonEnemiesFromGui()
@@ -2560,6 +2769,9 @@ local function resetFarmRuntimeStates()
 	routeState.armedForLastEnemy = false
 	routeState.lastEnemyModel = nil
 	routeState.lastEnemyHum = nil
+	srigalaHoldState.activeModel = nil
+	srigalaHoldState.activeHum = nil
+	srigalaHoldState.resumeIndex = nil
 	local _, hrp = getMyChar()
 	if hrp and hrp.Parent then
 		hrp.Anchored = false
@@ -3298,7 +3510,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Hold Durga Sampai Spawn + Save/Resume Titik)")
+	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Hold Durga Sampai Spawn + Srigala Kresna Stop Next WP + Save/Resume Titik)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
