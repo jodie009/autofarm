@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Groundslam Kumba)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Groundslam Kumba + Dungeon Hutan)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -211,6 +211,20 @@ local M = {
 
 local UI = {}
 local F = {}
+
+local function isHutanTarget(model)
+	if not model or not model.Parent then return false end
+	local n = model.Name:lower():gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+	return n == "buto cakil"
+		or n == "buto cakil raksasa"
+		or n == "aswatama"
+		or n == "aswatama raksasa"
+end
+
+local function isHutanAllowed(e)
+	if S.mode ~= "dungeon hutan" then return true end
+	return e and e.model and isHutanTarget(e.model) or false
+end
 
 local function getChar()
 	local c = player.Character
@@ -603,10 +617,10 @@ UI.menuBar.Parent = UI.frame
 corner(UI.menuBar, 4)
 
 UI.hijauBtn = Instance.new("TextButton")
-UI.hijauBtn.Size = UDim2.new(0.5, -2, 1, -4)
+UI.hijauBtn.Size = UDim2.new(0.34, -2, 1, -4)
 UI.hijauBtn.Position = UDim2.new(0, 2, 0, 2)
 UI.hijauBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-UI.hijauBtn.Text = "dungeon hijau"
+UI.hijauBtn.Text = "hijau"
 UI.hijauBtn.Font = Enum.Font.SourceSansBold
 UI.hijauBtn.TextSize = C.txtSz
 UI.hijauBtn.ZIndex = 12
@@ -614,8 +628,8 @@ UI.hijauBtn.Parent = UI.menuBar
 corner(UI.hijauBtn, 3)
 
 UI.tengahBtn = Instance.new("TextButton")
-UI.tengahBtn.Size = UDim2.new(0.5, -2, 1, -4)
-UI.tengahBtn.Position = UDim2.new(0.5, 0, 0, 2)
+UI.tengahBtn.Size = UDim2.new(0.33, -2, 1, -4)
+UI.tengahBtn.Position = UDim2.new(0.34, 1, 0, 2)
 UI.tengahBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 UI.tengahBtn.Text = "tengah"
 UI.tengahBtn.Font = Enum.Font.SourceSansBold
@@ -623,6 +637,17 @@ UI.tengahBtn.TextSize = C.txtSz
 UI.tengahBtn.ZIndex = 12
 UI.tengahBtn.Parent = UI.menuBar
 corner(UI.tengahBtn, 3)
+
+UI.hutanBtn = Instance.new("TextButton")
+UI.hutanBtn.Size = UDim2.new(0.33, -2, 1, -4)
+UI.hutanBtn.Position = UDim2.new(0.67, 1, 0, 2)
+UI.hutanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+UI.hutanBtn.Text = "dungeon hutan"
+UI.hutanBtn.Font = Enum.Font.SourceSansBold
+UI.hutanBtn.TextSize = C.txtSz
+UI.hutanBtn.ZIndex = 12
+UI.hutanBtn.Parent = UI.menuBar
+corner(UI.hutanBtn, 3)
 
 local topY = C.titleH + C.tabH + 5
 UI.mainContent = Instance.new("ScrollingFrame")
@@ -822,8 +847,11 @@ F.syncMenuH(); centerMain()
 
 local function syncTabs()
 	local g = (S.mode == "dungeon hijau")
+	local h = (S.mode == "dungeon hutan")
+	local t = (not g) and (not h)
 	UI.hijauBtn.BackgroundColor3 = g and Color3.fromRGB(45, 145, 85) or Color3.fromRGB(52, 56, 76)
-	UI.tengahBtn.BackgroundColor3 = (not g) and Color3.fromRGB(55, 110, 185) or Color3.fromRGB(52, 56, 76)
+	UI.tengahBtn.BackgroundColor3 = t and Color3.fromRGB(55, 110, 185) or Color3.fromRGB(52, 56, 76)
+	UI.hutanBtn.BackgroundColor3 = h and Color3.fromRGB(45, 130, 75) or Color3.fromRGB(52, 56, 76)
 end
 
 local function syncH()
@@ -1214,7 +1242,7 @@ end
 
 local function applyCfg(d)
 	if type(d) ~= "table" then return end
-	if d.menuMode == "dungeon hijau" or d.menuMode == "tengah" then S.mode = d.menuMode; syncTabs() end
+	if d.menuMode == "dungeon hijau" or d.menuMode == "tengah" or d.menuMode == "dungeon hutan" then S.mode = d.menuMode; syncTabs() end
 	C.savedH = (type(d.heightOffset) == "number") and math.clamp(d.heightOffset, 1, 24) or C.defaultH
 	C.dynH = false; C.h = C.savedH; syncH()
 	if type(d.slot1WeaponName) == "string" then C.slot1Weapon = d.slot1WeaponName; if d.slot1WeaponName ~= "" then S.lockedSlot1 = d.slot1WeaponName end end
@@ -1406,7 +1434,6 @@ local function durgaAttacking(dm, hrp)
 	return false
 end
 
--- Dodge Khusus Kumbakarna (Termasuk Groundslam AoE)
 local function hookKumbakarnaWatch(km)
 	if not km or not km:IsA("Model") or S.kumbaWatch.hooked[km] then return end
 	S.kumbaWatch.hooked[km] = true
@@ -1491,7 +1518,6 @@ local function kumbakarnaAttacking(km, kr, hrp)
 	S.kumbaWatch.lastAksiDur = dur
 	S.kumbaWatch.lastCombo = combo
 
-	-- Groundslam adalah AoE sekitar Kumbakarna, jadi cek radius penuh tanpa membatasi arah hadap
 	if slamAttr and (dur > 0 or chg or dist <= C.kumbaDodgeRange) then
 		return true
 	end
@@ -1567,7 +1593,7 @@ local function tryDodge(hrp, hum)
 end
 
 local function tryUlt()
-	if S.mode ~= "tengah" or S.closed or not C.autoUlt or (os.clock() - S.lastUlt) < C.ultCd then return false end
+	if (S.mode ~= "tengah" and S.mode ~= "dungeon hutan") or S.closed or not C.autoUlt or (os.clock() - S.lastUlt) < C.ultCd then return false end
 	S.lastUlt = os.clock()
 	local fired = pressKey(C.ultKey or Enum.KeyCode.R)
 	if not (S.cachedUltRemote and S.cachedUltRemote.Parent) then
@@ -1651,7 +1677,7 @@ local function getEnemies(force)
 	for m, h in pairs(M.trackedHum) do
 		if not m or not m.Parent or not h or not h.Parent or h.Health <= 0 or m == player.Character or isExcluded(m, h) then
 			M.trackedHum[m] = nil
-		else
+		elseif S.mode ~= "dungeon hutan" or isHutanTarget(m) then
 			local rt = targetRoot(m)
 			if rt then
 				local nl = m.Name:lower()
@@ -1672,6 +1698,7 @@ local function getEnemies(force)
 end
 
 local function findSrigala()
+	if S.mode == "dungeon hutan" then return nil, nil end
 	local mf = Workspace:FindFirstChild("Musuh")
 	if mf then
 		for _, ch in ipairs(mf:GetChildren()) do
@@ -1698,7 +1725,7 @@ local function nearestEnemy(center, rad, force)
 	if not center then return nil, math.huge, nil end
 	local bm, bd, br = nil, rad or C.wpScanRadius, nil
 	for _, e in ipairs(getEnemies(force == true)) do
-		if e.model and e.model.Parent and e.root and e.root.Parent and e.hum and e.hum.Health > 0 then
+		if e.model and e.model.Parent and e.root and e.root.Parent and e.hum and e.hum.Health > 0 and isHutanAllowed(e) then
 			local d = (e.root.Position - center).Magnitude
 			if d <= bd then bd = d; bm = e.model; br = e.root end
 		end
@@ -1824,7 +1851,7 @@ end
 
 local function validBatch(e, pos)
 	return e and e.model and e.model.Parent and e.hum and e.hum.Parent and e.hum.Health > 0 and e.root and e.root.Parent
-		and (not pos or (pos - e.root.Position).Magnitude <= C.detectRadius)
+		and isHutanAllowed(e) and (not pos or (pos - e.root.Position).Magnitude <= C.detectRadius)
 end
 
 local function resetBatch()
@@ -1883,7 +1910,8 @@ local function farmStep(char, hrp, hum)
 		tapPos(C.kerisPos)
 	else
 		pruneBatch(pos); S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); tryUlt()
-		setStatus(string.format("Cari Kumbakarna/Indrajit (Tengah)%s", dodged and " | DODGE" or ""))
+		local idleMsg = (S.mode == "dungeon hutan") and "Cari Buto Cakil / Aswatama (Hutan)" or "Cari Kumbakarna/Indrajit (Tengah)"
+		setStatus(string.format("%s%s", idleMsg, dodged and " | DODGE" or ""))
 	end
 end
 
@@ -1908,7 +1936,7 @@ end
 
 local function switchMode(nm)
 	if S.closed or S.mode == nm then return end
-	S.mode = nm; S.wp.clearedAt = nil; resetBatch(); syncTabs()
+	S.mode = nm; S.wp.clearedAt = nil; S.lastEnemyCache = 0; resetBatch(); syncTabs()
 	local _, hrp = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	if nearSpawn(hrp) or S.pvpStatus ~= "ON" then resetOnSpawn() end
@@ -1917,6 +1945,7 @@ end
 
 onClick(UI.hijauBtn, function() switchMode("dungeon hijau") end)
 onClick(UI.tengahBtn, function() switchMode("tengah") end)
+onClick(UI.hutanBtn, function() switchMode("dungeon hutan") end)
 
 onClick(UI.miniBtn, function()
 	if S.closed then return end
@@ -2074,7 +2103,7 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 
 	if S.activeModel and S.activeModel.Parent and S.activePart and S.activePart.Parent then
 		local ah = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
-		if ah and ah.Health > 0 then
+		if ah and ah.Health > 0 and (S.mode ~= "dungeon hutan" or isHutanTarget(S.activeModel)) then
 			updHeight(S.activeModel); tpPos(hrp, S.activePart.Position)
 		else
 			local remGui = getRemEnemiesGui()
@@ -2140,7 +2169,12 @@ local function detectStage()
 			end
 		end
 	end
-	local lbl, src = S.durgaDefeated and "Tingkat Puncak (Gapura Bathari Durga)" or (S.mode == "dungeon hijau" and string.format("Stage Dungeon Hijau (Titik %d/%d)", S.wp.index, #C.waypoints) or "Stage Area Tengah"), S.durgaDefeated and "Zona:Durga" or (S.mode == "dungeon hijau" and "Mode:DungeonHijau" or "Mode:Tengah")
+	local lbl, src = S.durgaDefeated and "Tingkat Puncak (Gapura Bathari Durga)"
+		or (S.mode == "dungeon hijau" and string.format("Stage Dungeon Hijau (Titik %d/%d)", S.wp.index, #C.waypoints)
+		or (S.mode == "dungeon hutan" and "Stage Dungeon Hutan" or "Stage Area Tengah")),
+		S.durgaDefeated and "Zona:Durga"
+		or (S.mode == "dungeon hijau" and "Mode:DungeonHijau"
+		or (S.mode == "dungeon hutan" and "Mode:DungeonHutan" or "Mode:Tengah"))
 	S.cachedStage = { stage = lbl, src = src }
 	return lbl, src
 end
@@ -2172,5 +2206,5 @@ xpcall(function()
 	task.spawn(function()
 		while not S.closed do logPos(false); logStage(false); task.wait(1.0) end
 	end)
-	print("[BUTO] Main Menu aktif (Dodge Groundslam Kumba + Reward Value)")
+	print("[BUTO] Main Menu aktif (Dodge Groundslam Kumba + Reward Value + Dungeon Hutan)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
