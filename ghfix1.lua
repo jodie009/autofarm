@@ -414,6 +414,9 @@ local function logTeleportDelay(tag, remainingSec, reason)
 end
 
 local function startTeleportDelay(durationSec, reason)
+	if state.holdUntilSpawn or state.bathariDurgaDefeated then
+		return
+	end
 	local dur = math.max(1, tonumber(durationSec) or TELEPORT_DELAY_DURATION)
 	local now = os.clock()
 	routeState.teleportDelayUntil = now + dur
@@ -425,6 +428,11 @@ local function startTeleportDelay(durationSec, reason)
 end
 
 local function getActiveTeleportDelayRemaining()
+	if state.holdUntilSpawn or state.bathariDurgaDefeated then
+		routeState.teleportDelayUntil = 0
+		routeState.teleportDelayReason = ""
+		return 0, ""
+	end
 	local left = (routeState.teleportDelayUntil or 0) - os.clock()
 	if left > 0 then
 		return left, routeState.teleportDelayReason
@@ -478,7 +486,7 @@ local function activateDurgaDefeatHold(hrp, reasonText)
 end
 
 local function trackLastEnemyDefeat(remGui, currentEnemyModel, currentEnemyHum)
-	if state.holdUntilSpawn then
+	if state.holdUntilSpawn or state.bathariDurgaDefeated then
 		return
 	end
 
@@ -2019,8 +2027,11 @@ local function handleSpawnOriginRules(hrp, hum)
 		return true
 	end
 	routeState.lastSpawnResumeClock = now
+
+	local wasHoldingDurga = state.holdUntilSpawn or state.bathariDurgaDefeated
 	resetStateOnReturnToSpawn()
 	state.spawnResetDoneForVisit = true
+
 	if state.mode == "dungeon hijau" then
 		local resumeIdx = math.clamp(routeState.savedIndex or routeState.lastVisitedIndex or routeState.index or 1, 1, #DUNGEON_WAYPOINTS)
 		routeState.index = resumeIdx
@@ -2035,11 +2046,17 @@ local function handleSpawnOriginRules(hrp, hum)
 			hrp.CFrame = CFrame.new(resumePos + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0))
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
-			setStatusText(string.format("Kembali ke spawn -> TP waypoint aktif, Resume Titik %d/%d", resumeIdx, #DUNGEON_WAYPOINTS))
+			setStatusText(string.format(
+				"%s -> TP waypoint aktif (Titik %d/%d)",
+				wasHoldingDurga and "Kembali ke spawn setelah Durga kalah" or "Di titik spawn",
+				resumeIdx,
+				#DUNGEON_WAYPOINTS
+			))
 			return true
 		end
 	end
-	setStatusText("Di titik spawn -> Status direset.")
+
+	setStatusText("Di titik spawn -> Hold TP direset, waypoint siap aktif.")
 	return false
 end
 
@@ -2437,7 +2454,7 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 
 	local remGui = getRemainingDungeonEnemiesFromGui()
 	trackLastEnemyDefeat(remGui, state.activeModel, state.activeModel and (state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)))
-	if state.holdUntilSpawn then
+	if state.holdUntilSpawn or state.bathariDurgaDefeated then
 		return
 	end
 
