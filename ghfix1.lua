@@ -73,6 +73,8 @@ local DUNGEON_WAYPOINTS = {
 	Vector3.new(-1034.5, 1101.4, 1482.6), -- Bathari Durga
 }
 
+local DURGA_PEAK_POS = DUNGEON_WAYPOINTS[#DUNGEON_WAYPOINTS]
+
 local cfg = {
 	defaultHeight = 9,
 	savedHeight = 9,
@@ -272,14 +274,61 @@ local function hasKeyword(nameLower, list)
 	return false
 end
 
+local function isExcludedTarget(model, hum)
+	if not model then
+		return true
+	end
+	local n = model.Name:lower()
+	return hasKeyword(n, KEYWORDS.excluded)
+		or n == "rig"
+		or string.sub(n, 1, 4) == "rig_"
+		or string.sub(n, -4) == "_rig"
+		or model:GetAttribute("IsAnimRig") == true
+		or model:GetAttribute("AnimRig") == true
+		or model:GetAttribute("IsDummy") == true
+		or (hum and (hum:GetAttribute("IsAnimRig") == true or hum:GetAttribute("AnimRig") == true or hum:GetAttribute("IsDummy") == true))
+end
+
 local function isBathariDurgaModel(m)
-	if not m or not m.Parent then
+	if not m or not m.Parent or isExcludedTarget(m, nil) then
 		return false
 	end
 	local n = m.Name:lower()
-	return string.find(n, "bathari durga", 1, true) ~= nil
-		or string.find(n, "batharidurga", 1, true) ~= nil
-		or string.find(n, "bathari_durga", 1, true) ~= nil
+	if string.find(n, "bathari", 1, true) or string.find(n, "durga", 1, true) then
+		return true
+	end
+	local bossAttr = m:GetAttribute("Boss") or m:GetAttribute("BossName") or m:GetAttribute("EnemyName") or m:GetAttribute("Title")
+	if type(bossAttr) == "string" then
+		local bLow = bossAttr:lower()
+		if string.find(bLow, "bathari", 1, true) or string.find(bLow, "durga", 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function getDungeonTingkatNumber()
+	local val = Workspace:GetAttribute("DungeonTingkat")
+	if type(val) == "number" then
+		return val
+	elseif type(val) == "string" then
+		return tonumber(string.match(val, "%d+"))
+	end
+	return nil
+end
+
+local function isAtDurgaPeakArea(hrp)
+	if routeState.index >= #DUNGEON_WAYPOINTS then
+		return true
+	end
+	local tingkat = getDungeonTingkatNumber()
+	if tingkat and tingkat >= 6 then
+		return true
+	end
+	if hrp and hrp.Parent and (hrp.Position - DURGA_PEAK_POS).Magnitude <= 260 then
+		return true
+	end
+	return false
 end
 
 local function formatDurationHMS(totalSec)
@@ -382,8 +431,11 @@ local function getActiveTeleportDelayRemaining()
 	return 0, ""
 end
 
-local function isDurgaOrFinalStageContext(_, model)
-	return isBathariDurgaModel(model)
+local function isDurgaOrFinalStageContext(hrp, model)
+	if isBathariDurgaModel(model) then
+		return true
+	end
+	return isAtDurgaPeakArea(hrp)
 end
 
 local function clearDurgaDefeatHold()
@@ -456,8 +508,8 @@ local function trackLastEnemyDefeat(remGui, currentEnemyModel, currentEnemyHum)
 		routeState.armedForLastEnemy = false
 		routeState.lastEnemyModel = nil
 		routeState.lastEnemyHum = nil
-		if isBathariDurgaModel(trackedModel) and (remGui == nil or remGui <= 0) then
-			local _, myHrp = getMyChar()
+		local _, myHrp = getMyChar()
+		if (isBathariDurgaModel(trackedModel) or isAtDurgaPeakArea(myHrp)) and (remGui == nil or remGui <= 0) then
 			activateDurgaDefeatHold(myHrp, "Bathari Durga kalah -> Stop TP waypoint, tunggu kembali ke spawn...", remGui)
 			return
 		end
@@ -2203,21 +2255,6 @@ local function updateHeightForTarget(targetModel)
 	end
 end
 
-local function isExcludedTarget(model, hum)
-	if not model then
-		return true
-	end
-	local n = model.Name:lower()
-	return hasKeyword(n, KEYWORDS.excluded)
-		or n == "rig"
-		or string.sub(n, 1, 4) == "rig_"
-		or string.sub(n, -4) == "_rig"
-		or model:GetAttribute("IsAnimRig") == true
-		or model:GetAttribute("AnimRig") == true
-		or model:GetAttribute("IsDummy") == true
-		or (hum and (hum:GetAttribute("IsAnimRig") == true or hum:GetAttribute("AnimRig") == true or hum:GetAttribute("IsDummy") == true))
-end
-
 local function getTargetRoot(model)
 	if not model then
 		return nil
@@ -2430,7 +2467,7 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		routeState.clearedAt = nil
 		state.activeModel = enemyModel
 		state.activePart = enemyRoot
-		if remGui == 1 then
+		if remGui == 1 or isAtDurgaPeakArea(hrp) or isBathariDurgaModel(enemyModel) then
 			routeState.armedForLastEnemy = true
 			routeState.lastEnemyModel = enemyModel
 			routeState.lastEnemyHum = enemyHum
