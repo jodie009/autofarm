@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint + Hold Durga + Srigala Kresna + Cutscene GUI + Reward Value + <200 Locals)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + No Cutscene Hold Tengah)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -103,7 +103,6 @@ local C = {
 		visual = { "effect", "efek", "vfx", "aura", "glow", "spark", "smoke", "asap", "debris", "puing", "rock", "batu", "flower", "bunga", "petal", "kelopak", "cloud", "awan", "dust", "debu", "ember", "magic", "sihir", "shockwave", "ring", "beam", "trail", "particle" },
 		excl = { "animrig", "anim_rig", "animationrig", "animation_rig", "rig_anim", "riganim", "riganimasi", "rig_animasi", "dummy", "viewmodel", "view_model", "previewrig", "preview_rig", "boneka latihan", "bonekalatihan", "boneka_latihan", "boneka", "latihan", "training dummy", "training_dummy", "trainingdummy", "practice dummy", "practice_dummy", "practicedummy", "punching bag", "punching_bag" },
 		durgaArea = { "gapura_batharidurga", "batharidurga", "gapura bathari durga", "gapura_bathari_durga", "gapurabatharidurga", "bathari durga", "bathari_durga", "pasetran durga", "pasetran_durga", "pasetrandurga", "pasetran", "durga" },
-		cutscene = { "cutscene", "sinematik", "cinematic", "cinema", "sinematikpetihadiah", "petihadiah", "dialogue", "dialog", "story" },
 	},
 }
 C.durgaPeakPos = C.waypoints[#C.waypoints]
@@ -141,8 +140,6 @@ local S = {
 	durgaDefeated = false,
 	holdUntilSpawn = false,
 	spawnResetDone = false,
-	cutsceneHold = false,
-	activeCutsceneGui = nil,
 	chestClaimed = false,
 	lastRewardStamp = 0,
 	lastRewardNorm = "",
@@ -320,59 +317,6 @@ local function isDurgaDefeatedCtx(hrp, model, remGui)
 	if isDurga(model) then return true end
 	if (S.wp.index >= #C.waypoints or (hrp and (hrp.Position - C.durgaPeakPos).Magnitude <= C.durgaPeakRadius)) and (remGui == nil or remGui <= 0) then
 		return true
-	end
-	return false
-end
-
--- ScreenGui Cutscene Detection
-local function hasVisibleCutsceneVisual(root)
-	for _, d in ipairs(root:GetDescendants()) do
-		if d:IsA("GuiObject") and d.Visible and d.AbsoluteSize.Magnitude > 4 then
-			if d:IsA("ViewportFrame") or d:IsA("VideoFrame") or d:IsA("ImageLabel") or d:IsA("TextLabel") then
-				return true
-			end
-		end
-	end
-	return false
-end
-
-local function detectCutsceneGui()
-	if not playerGui then return false, nil end
-	for _, child in ipairs(playerGui:GetChildren()) do
-		if child:IsA("ScreenGui") and child ~= UI.gui and child.Enabled then
-			if hasKw(child.Name:lower(), C.kw.cutscene) and hasVisibleCutsceneVisual(child) then
-				return true, child.Name
-			end
-			for _, d in ipairs(child:GetDescendants()) do
-				if d:IsA("GuiObject") and d.Visible and hasKw(d.Name:lower(), C.kw.cutscene) then
-					return true, child.Name .. "." .. d.Name
-				end
-			end
-		end
-	end
-	return false, nil
-end
-
-local function syncCutsceneHold(hrp)
-	local active, gName = detectCutsceneGui()
-	if active then
-		if not S.cutsceneHold or S.activeCutsceneGui ~= gName then
-			S.cutsceneHold = true
-			S.activeCutsceneGui = gName
-			S.wp.clearedAt = nil
-			S.wp.delayUntil = 0
-			S.wp.delayReason = ""
-			S.activeModel = nil
-			S.activePart = nil
-			if hrp and hrp.Parent then hrp.Anchored = false end
-			setStatus("Cutscene GUI aktif (" .. tostring(gName) .. ") -> TP ditahan...")
-		end
-		return true
-	elseif S.cutsceneHold then
-		S.cutsceneHold = false
-		S.activeCutsceneGui = nil
-		S.wp.clearedAt = nil
-		setStatus("Cutscene selesai -> TP diaktifkan kembali.")
 	end
 	return false
 end
@@ -922,7 +866,6 @@ end
 
 local function resetOnSpawn()
 	clearDurgaHold()
-	S.cutsceneHold = false; S.activeCutsceneGui = nil
 	S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
 	S.lastLocName = nil
 	resetRewardLock()
@@ -992,9 +935,9 @@ end
 
 local function isRewardAmount(txt)
 	local clean = tostring(txt or ""):gsub("<[^>]+>", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-	if clean == "" then return false end
+	if clean == "" or #clean > 35 then return false end
 	local l = clean:lower()
-	if string.find(l, "diterima", 1, true) or string.find(l, "saldo diperbarui", 1, true) or string.find(l, "pemenang", 1, true) then return false end
+	if string.find(l, "diterima", 1, true) or string.find(l, "saldo diperbarui", 1, true) or string.find(l, "pemenang", 1, true) or string.find(clean, "·", 1, true) then return false end
 	return string.find(l, "koin", 1, true) ~= nil or string.find(l, "coin", 1, true) ~= nil
 		or string.find(l, "uang", 1, true) ~= nil or string.find(l, "rp", 1, true) ~= nil
 		or string.match(clean, "^[%+%-]?%d[%d%.,]*%s*%a*$") ~= nil
@@ -1619,8 +1562,6 @@ local function stepWp(hrp, tool, dodged)
 	if not wpPos then return end
 	S.wp.lastVisited = S.wp.index; S.wp.savedIndex = S.wp.index
 
-	if syncCutsceneHold(hrp) then return end
-
 	if S.holdUntilSpawn and S.durgaDefeated then
 		if nearSpawn(hrp) then
 			resetOnSpawn(); setStatus("Sudah di spawn -> TP waypoint aktif kembali.")
@@ -1755,7 +1696,6 @@ local function farmStep(char, hrp, hum)
 	if not char or not hrp or not hum or hum.Health <= 0 then resetBatch(); clearActive(); setStatus("Waiting character..."); return end
 	setFarmCollide(char, true); antiFling(hrp, hum)
 	if handleSpawn(hrp, hum) then return end
-	if syncCutsceneHold(hrp) then return end
 	if S.lastHealth == nil then S.lastHealth = hum.Health end
 	local dodged = tryDodge(hrp, hum)
 	local tool = equipSlot1(char, hum)
@@ -2075,5 +2015,5 @@ xpcall(function()
 	task.spawn(function()
 		while not S.closed do logPos(false); logStage(false); task.wait(1.0) end
 	end)
-	print("[BUTO] Main Menu aktif (<200 Locals + Cutscene Hold + Durga Hold + Srigala Kresna + Reward Value)")
+	print("[BUTO] Main Menu aktif (<200 Locals + Reward Value + No Cutscene Hold Tengah)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
