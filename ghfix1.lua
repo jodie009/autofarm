@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Trigger 11.5d Saat Sisa 1 Kalah + Save/Resume Titik)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga Sampai Spawn + Save/Resume Titik)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -74,7 +74,7 @@ local DUNGEON_WAYPOINTS = {
 }
 
 local DURGA_PEAK_POS = DUNGEON_WAYPOINTS[#DUNGEON_WAYPOINTS]
-local DURGA_PEAK_RADIUS = 65
+local DURGA_PEAK_RADIUS = 85
 
 local cfg = {
 	defaultHeight = 9,
@@ -294,18 +294,37 @@ local function isBathariDurgaModel(m)
 	if not m or not m.Parent or isExcludedTarget(m, nil) then
 		return false
 	end
-	local n = m.Name:lower()
-	if string.find(n, "bathari", 1, true) or string.find(n, "durga", 1, true) then
+	if m:GetAttribute("DungeonFinalBoss") == true or m:GetAttribute("BathariDurga") == true then
 		return true
 	end
-	local bossAttr = m:GetAttribute("Boss") or m:GetAttribute("BossName") or m:GetAttribute("EnemyName") or m:GetAttribute("Title")
-	if type(bossAttr) == "string" then
-		local bLow = bossAttr:lower()
-		if string.find(bLow, "bathari", 1, true) or string.find(bLow, "durga", 1, true) then
+	local n = m.Name:lower()
+	if n == "bathari durga" or string.find(n, "bathari", 1, true) or string.find(n, "durga", 1, true) then
+		local musuhFolder = Workspace:FindFirstChild("Musuh")
+		if not musuhFolder or m:IsDescendantOf(musuhFolder) then
 			return true
 		end
 	end
 	return false
+end
+
+local function hasAliveBathariDurga()
+	local musuhFolder = Workspace:FindFirstChild("Musuh")
+	if musuhFolder then
+		for _, child in ipairs(musuhFolder:GetChildren()) do
+			if isBathariDurgaModel(child) then
+				local hum = child:FindFirstChildOfClass("Humanoid") or child:FindFirstChildWhichIsA("Humanoid", true)
+				if hum and hum.Health > 0 then
+					return true, child
+				end
+			end
+		end
+	end
+	for _, entry in ipairs(collections.cachedEnemyEntries) do
+		if entry.isDurga and entry.model and entry.model.Parent and entry.hum and entry.hum.Health > 0 then
+			return true, entry.model
+		end
+	end
+	return false, nil
 end
 
 local function isAtDurgaPeakArea(hrp)
@@ -419,10 +438,16 @@ local function getActiveTeleportDelayRemaining()
 end
 
 local function isDurgaDefeatedContext(hrp, model, remGui)
-	if isBathariDurgaModel(model) then
-		return remGui == nil or remGui <= 0
+	if hasAliveBathariDurga() then
+		return false
 	end
-	return isAtDurgaPeakArea(hrp) and remGui == 0
+	if isBathariDurgaModel(model) then
+		return true
+	end
+	if isAtDurgaPeakArea(hrp) and (remGui == nil or remGui <= 0) then
+		return true
+	end
+	return false
 end
 
 local function clearDurgaDefeatHold()
@@ -431,12 +456,8 @@ local function clearDurgaDefeatHold()
 	state.durgaDefeatedPvpOn = false
 end
 
-local function activateDurgaDefeatHold(hrp, reasonText, remGui)
+local function activateDurgaDefeatHold(hrp, reasonText)
 	if state.closed or isNearSpawnOrigin(hrp) then
-		return false
-	end
-	if type(remGui) == "number" and remGui > 0 then
-		clearDurgaDefeatHold()
 		return false
 	end
 	state.bathariDurgaDefeated = true
@@ -452,16 +473,16 @@ local function activateDurgaDefeatHold(hrp, reasonText, remGui)
 	if hrp and hrp.Parent then
 		hrp.Anchored = false
 	end
-	setStatusText(reasonText or "Bathari Durga kalah -> Stop TP waypoint, tunggu kembali ke spawn...")
+	setStatusText(reasonText or "Bathari Durga kalah -> Hold TP waypoint sampai kembali ke spawn...")
 	return true
 end
 
 local function trackLastEnemyDefeat(remGui, currentEnemyModel, currentEnemyHum)
-	if type(remGui) == "number" and remGui > 0 and state.holdUntilSpawn then
-		clearDurgaDefeatHold()
+	if state.holdUntilSpawn then
+		return
 	end
 
-	if remGui == 1 then
+	if remGui == 1 or isBathariDurgaModel(currentEnemyModel) then
 		routeState.armedForLastEnemy = true
 		if currentEnemyModel and currentEnemyModel.Parent then
 			routeState.lastEnemyModel = currentEnemyModel
@@ -497,7 +518,7 @@ local function trackLastEnemyDefeat(remGui, currentEnemyModel, currentEnemyHum)
 		routeState.lastEnemyHum = nil
 		local _, myHrp = getMyChar()
 		if isDurgaDefeatedContext(myHrp, trackedModel, remGui) then
-			activateDurgaDefeatHold(myHrp, "Bathari Durga kalah -> Stop TP waypoint, tunggu kembali ke spawn...", remGui)
+			activateDurgaDefeatHold(myHrp, "Bathari Durga kalah -> Hold TP waypoint sampai kembali ke spawn...")
 			return
 		end
 		startTeleportDelay(TELEPORT_DELAY_DURATION, string.format("Musuh terakhir kalah (GUI:%s)", tostring(remGui)))
@@ -2014,7 +2035,7 @@ local function handleSpawnOriginRules(hrp, hum)
 			hrp.CFrame = CFrame.new(resumePos + Vector3.new(0, math.max(2, tonumber(cfg.height) or 9), 0))
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
-			setStatusText(string.format("Kembali ke spawn -> Resume Titik %d/%d (%.1f, %.1f, %.1f)", resumeIdx, #DUNGEON_WAYPOINTS, resumePos.X, resumePos.Y, resumePos.Z))
+			setStatusText(string.format("Kembali ke spawn -> TP waypoint aktif, Resume Titik %d/%d", resumeIdx, #DUNGEON_WAYPOINTS))
 			return true
 		end
 	end
@@ -2396,26 +2417,25 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 	routeState.lastVisitedIndex = routeState.index
 	routeState.savedIndex = routeState.index
 
-	local remGui = getRemainingDungeonEnemiesFromGui()
-	if type(remGui) == "number" and remGui > 0 and state.holdUntilSpawn then
-		clearDurgaDefeatHold()
-	end
-
-	if state.holdUntilSpawn and state.bathariDurgaDefeated and (remGui == nil or remGui <= 0) then
+	-- Hold TP waypoint setelah Bathari Durga kalah sampai karakter kembali ke spawn
+	if state.holdUntilSpawn and state.bathariDurgaDefeated then
 		if isNearSpawnOrigin(hrp) then
 			resetStateOnReturnToSpawn()
+			setStatusText("Sudah di spawn -> TP waypoint diaktifkan kembali.")
 		else
 			state.activeModel = nil
 			state.activePart = nil
 			updateHeightForTarget(nil)
 			restoreExpandedHitboxes()
-			setStatusText(string.format("Bathari Durga kalah | Stop TP WP (Jarak Spawn: %.0fm)", (hrp.Position - SPAWN_ORIGIN_POS).Magnitude))
+			setStatusText(string.format(
+				"Bathari Durga kalah -> Hold TP waypoint (Jarak Spawn: %.0fm)",
+				(hrp.Position - SPAWN_ORIGIN_POS).Magnitude
+			))
 			return
 		end
-	else
-		clearDurgaDefeatHold()
 	end
 
+	local remGui = getRemainingDungeonEnemiesFromGui()
 	trackLastEnemyDefeat(remGui, state.activeModel, state.activeModel and (state.activeModel:FindFirstChildOfClass("Humanoid") or state.activeModel:FindFirstChildWhichIsA("Humanoid", true)))
 	if state.holdUntilSpawn then
 		return
@@ -3063,7 +3083,7 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 		else
 			local remGui = getRemainingDungeonEnemiesFromGui()
 			if not state.spawnResetDoneForVisit and isDurgaDefeatedContext(hrp, state.activeModel, remGui) then
-				activateDurgaDefeatHold(hrp, "Bathari Durga kalah -> Stop TP waypoint, tunggu kembali ke spawn...", remGui)
+				activateDurgaDefeatHold(hrp, "Bathari Durga kalah -> Hold TP waypoint sampai kembali ke spawn...")
 			elseif state.mode == "dungeon hijau" and routeState.armedForLastEnemy then
 				startTeleportDelay(TELEPORT_DELAY_DURATION, "Musuh terakhir (1) kalah")
 			end
@@ -3261,7 +3281,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Trigger 11.5d Saat Sisa 1 Kalah + Save/Resume Titik)")
+	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Hold Durga Sampai Spawn + Save/Resume Titik)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
