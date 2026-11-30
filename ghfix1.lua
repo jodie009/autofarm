@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Kumbakarna Tengah)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Kumba Light)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -54,7 +54,7 @@ local C = {
 	autoDodge = true,
 	dodgeKey = Enum.KeyCode.Q,
 	dodgeCd = 1.1,
-	kumbaDodgeRange = 36,
+	kumbaDodgeRange = 45,
 	kumbaDodgeCd = 0.75,
 	antiFling = true,
 	maxLinVel = 65,
@@ -180,11 +180,14 @@ local S = {
 	srigala = { model = nil, hum = nil, resumeIndex = nil },
 	durgaWatch = { lastAksi = nil, lastAksiDur = nil, lastDodge = 0 },
 	kumbaWatch = {
+		model = nil,
+		hum = nil,
+		root = nil,
 		lastDodge = 0,
-		lastCombo = nil,
-		lastJedaSerang = nil,
-		lastLenganTurun = nil,
 		lastAnimMark = 0,
+		lastCombo = 0,
+		lastJedaSerang = 0,
+		lastLenganTurun = nil,
 		hooked = setmetatable({}, { __mode = "k" }),
 	},
 	batch = { locked = false, queue = {}, currentModel = nil },
@@ -283,10 +286,11 @@ end
 
 local function isKumbakarnaBoss(model)
 	if not model or not model.Parent or isExcluded(model, nil) then return false end
-	if model:GetAttribute("KumbakarnaBoss") == true then return true end
 	local jenis = tostring(model:GetAttribute("Jenis") or ""):lower()
-	if string.find(jenis, "kumbakarna", 1, true) then return true end
-	return string.find(string.lower(tostring(model.Name or "")), "kumbakarna", 1, true) ~= nil
+	if jenis == "kumbakarna" or string.find(model.Name:lower(), "kumbakarna", 1, true) ~= nil then
+		return true
+	end
+	return false
 end
 
 local function getActiveDurga()
@@ -885,6 +889,7 @@ end
 local function resetOnSpawn()
 	clearDurgaHold()
 	S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
+	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil
 	S.lastLocName = nil
 	resetRewardLock()
 end
@@ -1389,7 +1394,25 @@ local function targetRoot(m)
 	return m:FindFirstChildWhichIsA("BasePart", true)
 end
 
--- Dodge Khusus Serangan Kumbakarna (Dungeon Tengah)
+local function durgaAttacking(dm, hrp)
+	if not dm or not dm.Parent or not hrp or not hrp.Parent then return false end
+	local rt = targetRoot(dm)
+	local dist = rt and (rt.Position - hrp.Position).Magnitude or math.huge
+	local aksi = tostring(dm:GetAttribute("Aksi") or "")
+	local dur = tonumber(dm:GetAttribute("AksiDur")) or 0
+	local stunned = dm:GetAttribute("Stunned") == true
+	local chg = (aksi ~= "" and aksi:lower() ~= "diam" and (aksi ~= S.durgaWatch.lastAksi or (dur > 0 and dur ~= S.durgaWatch.lastAksiDur)))
+	S.durgaWatch.lastAksi = aksi; S.durgaWatch.lastAksiDur = dur
+	if stunned then return false end
+	if dist <= 28 and (chg or (aksi ~= "" and aksi:lower() ~= "diam" and dur > 0)) then return true end
+	if rt and dist <= 18 then
+		local d = hrp.Position - rt.Position
+		if d.Magnitude > 0.01 and rt.CFrame.LookVector:Dot(d.Unit) > 0.72 and aksi:lower() ~= "diam" then return true end
+	end
+	return false
+end
+
+-- Dodge Khusus Serangan Kumbakarna (Ringan / Event-Driven)
 local function isKumbaAttackAnimName(animName)
 	local l = string.lower(tostring(animName or ""))
 	if l == "" or string.find(l, "jalan", 1, true) or string.find(l, "kudakuda", 1, true) or string.find(l, "block", 1, true) then
@@ -1409,7 +1432,12 @@ end
 local function hookKumbakarnaWatch(km)
 	if not km or not km:IsA("Model") or S.kumbaWatch.hooked[km] then return end
 	S.kumbaWatch.hooked[km] = true
+	S.kumbaWatch.model = km
+	S.kumbaWatch.hum = km:FindFirstChildOfClass("Humanoid") or km:FindFirstChildWhichIsA("Humanoid", true)
+	S.kumbaWatch.root = targetRoot(km)
+
 	table.insert(M.conn, km.AttributeChanged:Connect(function(attr)
+		if S.closed or S.mode ~= "tengah" then return end
 		if attr == "Combo" then
 			local cVal = tonumber(km:GetAttribute("Combo")) or 0
 			if cVal > 0 and cVal ~= S.kumbaWatch.lastCombo then
@@ -1430,10 +1458,12 @@ local function hookKumbakarnaWatch(km)
 			S.kumbaWatch.lastLenganTurun = lt
 		end
 	end))
-	local kh = km:FindFirstChildOfClass("Humanoid") or km:FindFirstChildWhichIsA("Humanoid", true)
+
+	local kh = S.kumbaWatch.hum
 	if kh then
 		local src = kh:FindFirstChildOfClass("Animator") or kh:FindFirstChildWhichIsA("Animator", true) or kh
 		table.insert(M.conn, src.AnimationPlayed:Connect(function(track)
+			if S.closed or S.mode ~= "tengah" then return end
 			local aName = track and track.Animation and track.Animation.Name or ""
 			if isKumbaAttackAnimName(aName) then
 				S.kumbaWatch.lastAnimMark = os.clock()
@@ -1443,83 +1473,45 @@ local function hookKumbakarnaWatch(km)
 end
 
 local function getActiveKumbakarna()
+	local w = S.kumbaWatch
+	if w.model and w.model.Parent and w.hum and w.hum.Parent and w.hum.Health > 0 then
+		if not (w.root and w.root.Parent) then w.root = targetRoot(w.model) end
+		return w.model, w.hum, w.root
+	end
+	w.model = nil; w.hum = nil; w.root = nil
+
 	local mf = Workspace:FindFirstChild("Musuh")
-	if mf then
-		for _, ch in ipairs(mf:GetChildren()) do
-			if isKumbakarnaBoss(ch) then
-				local h = ch:FindFirstChildOfClass("Humanoid") or ch:FindFirstChildWhichIsA("Humanoid", true)
-				if h and h.Health > 0 then
-					hookKumbakarnaWatch(ch)
-					return ch, h
-				end
-			end
+	local km = mf and mf:FindFirstChild("Kumbakarna")
+	if km and isKumbakarnaBoss(km) then
+		local h = km:FindFirstChildOfClass("Humanoid") or km:FindFirstChildWhichIsA("Humanoid", true)
+		if h and h.Health > 0 then
+			hookKumbakarnaWatch(km)
+			return w.model, w.hum, w.root
 		end
 	end
-	for _, e in ipairs(M.enemyCache) do
-		if e.model and e.model.Parent and isKumbakarnaBoss(e.model) and e.hum and e.hum.Health > 0 then
-			hookKumbakarnaWatch(e.model)
-			return e.model, e.hum
-		end
-	end
-	return nil, nil
-end
-
-local function kumbakarnaAttacking(km, kh, hrp)
-	if not km or not km.Parent or not kh or kh.Health <= 0 or not hrp or not hrp.Parent then return false end
-	if km:GetAttribute("Tidur") == true or km:GetAttribute("Stunned") == true then return false end
-	local kr = targetRoot(km)
-	local dist = kr and (kr.Position - hrp.Position).Magnitude or math.huge
-	if dist > C.kumbaDodgeRange then return false end
-
-	local now = os.clock()
-	local combo = tonumber(km:GetAttribute("Combo")) or 0
-	local lenganTurun = km:GetAttribute("LenganTurun")
-
-	if combo ~= S.kumbaWatch.lastCombo and combo > 0 then
-		S.kumbaWatch.lastCombo = combo
-		S.kumbaWatch.lastAnimMark = now
-		return true
-	end
-	S.kumbaWatch.lastCombo = combo
-
-	if lenganTurun == false and S.kumbaWatch.lastLenganTurun ~= false then
-		S.kumbaWatch.lastLenganTurun = false
-		S.kumbaWatch.lastAnimMark = now
-		return true
-	end
-	S.kumbaWatch.lastLenganTurun = lenganTurun
-
-	if (now - (S.kumbaWatch.lastAnimMark or 0)) <= 0.55 then
-		return true
-	end
-
-	for _, tr in ipairs(kh:GetPlayingAnimationTracks()) do
-		local aName = tr and tr.Animation and tr.Animation.Name or ""
-		if isKumbaAttackAnimName(aName) then
-			return true
-		end
-	end
-
-	return false
+	return nil, nil, nil
 end
 
 local function tryKumbakarnaDodge(hrp, hum)
 	if S.mode ~= "tengah" or S.closed or not C.autoDodge or not hrp or not hum or hum.Health <= 0 then
 		return false
 	end
-	local km, kh = getActiveKumbakarna()
-	if not km or not kh then return false end
-
-	local hp = hum.Health
-	local hpDrop = (S.lastHealth ~= nil and hp < S.lastHealth)
-	S.lastHealth = hp
-
 	local now = os.clock()
 	if (now - S.kumbaWatch.lastDodge) < C.kumbaDodgeCd then
 		return false
 	end
 
-	if kumbakarnaAttacking(km, kh, hrp) or (hpDrop and (targetRoot(km) and (targetRoot(km).Position - hrp.Position).Magnitude <= C.kumbaDodgeRange)) then
+	local km, kh, kr = getActiveKumbakarna()
+	if not km or not kh or not kr then return false end
+	if km:GetAttribute("Tidur") == true or km:GetAttribute("Stunned") == true then return false end
+	if (kr.Position - hrp.Position).Magnitude > C.kumbaDodgeRange then return false end
+
+	local hp = hum.Health
+	local hpDrop = (S.lastHealth ~= nil and hp < S.lastHealth)
+	S.lastHealth = hp
+
+	local attacking = (now - (S.kumbaWatch.lastAnimMark or 0)) <= 0.55
+	if attacking or hpDrop then
 		S.kumbaWatch.lastDodge = now
 		S.lastDodge = now
 		pressKey(C.dodgeKey)
@@ -1528,31 +1520,12 @@ local function tryKumbakarnaDodge(hrp, hum)
 	return false
 end
 
-local function durgaAttacking(dm, hrp)
-	if not dm or not dm.Parent or not hrp or not hrp.Parent then return false end
-	local rt = targetRoot(dm)
-	local dist = rt and (rt.Position - hrp.Position).Magnitude or math.huge
-	local aksi = tostring(dm:GetAttribute("Aksi") or "")
-	local dur = tonumber(dm:GetAttribute("AksiDur")) or 0
-	local stunned = dm:GetAttribute("Stunned") == true
-	local chg = (aksi ~= "" and aksi:lower() ~= "diam" and (aksi ~= S.durgaWatch.lastAksi or (dur > 0 and dur ~= S.durgaWatch.lastAksiDur)))
-	S.durgaWatch.lastAksi = aksi; S.durgaWatch.lastAksiDur = dur
-	if stunned then return false end
-	if dist <= 28 and (chg or (aksi ~= "" and aksi:lower() ~= "diam" and dur > 0)) then return true end
-	if rt and dist <= 18 then
-		local d = hrp.Position - rt.Position
-		if d.Magnitude > 0.01 and rt.CFrame.LookVector:Dot(d.Unit) > 0.72 and aksi:lower() ~= "diam" then return true end
-	end
-	return false
-end
-
 local function tryDodge(hrp, hum)
 	if S.closed or not C.autoDodge or not hrp or not hum or hum.Health <= 0 then return false end
-	if S.mode == "tengah" then
-		local kDodged = tryKumbakarnaDodge(hrp, hum)
-		if kDodged then return true end
-	end
 	local now = os.clock()
+	if S.mode == "tengah" and tryKumbakarnaDodge(hrp, hum) then
+		return true
+	end
 	local dm, dh = getActiveDurga()
 	if dm and dh and dh.Health > 0 then
 		if (now - S.durgaWatch.lastDodge) >= math.max(0.45, C.dodgeCd * 0.65) then
@@ -1672,7 +1645,7 @@ local function getEnemies(force)
 				if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
 				table.insert(list, {
 					model = m, hum = h, root = rt, isDurga = dg,
-					isKumbakarna = isKumbakarnaBoss(m) or string.find(nl, "kumbakarna", 1, true) ~= nil,
+					isKumbakarna = string.find(nl, "kumbakarna", 1, true) ~= nil,
 					isIndrajit = string.find(nl, "indrajit", 1, true) ~= nil,
 					isSrigala = isSrigala(m) or string.find(nl, "srigala seta", 1, true) ~= nil or string.find(nl, "serigala seta", 1, true) ~= nil,
 				})
@@ -1820,6 +1793,7 @@ local function resetRuntime()
 	S.activeModel = nil; S.activePart = nil; S.lastExpandedModel = nil; S.lastHealth = nil
 	S.wp.delayUntil = 0; S.wp.delayReason = ""; S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
 	S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
+	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil
 	local _, hrp = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	if nearSpawn(hrp) or S.pvpStatus ~= "ON" then resetOnSpawn() end
@@ -1886,14 +1860,15 @@ local function farmStep(char, hrp, hum)
 	local ch = S.batch.queue[1]
 	if ch and ch.hum and ch.hum.Health > 0 then
 		S.batch.currentModel = ch.model; S.activeModel = ch.model; S.activePart = ch.root
+		if isKumbakarnaBoss(ch.model) then hookKumbakarnaWatch(ch.model) end
 		updHeight(ch.model); expandHb(ch.model); tpPos(hrp, ch.root.Position)
 		local uf = tryUlt()
-		setStatus(string.format("[SCAN STOP | Sisa:%d] %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | KUMBA-DODGE" or ""))
+		setStatus(string.format("[SCAN STOP | Sisa:%d] %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
 		if tool then pcall(function() tool:Activate() end) end
 		tapPos(C.kerisPos)
 	else
 		pruneBatch(pos); S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); tryUlt()
-		setStatus(string.format("Cari Kumbakarna/Indrajit (Tengah)%s", dodged and " | KUMBA-DODGE" or ""))
+		setStatus(string.format("Cari Kumbakarna/Indrajit (Tengah)%s", dodged and " | DODGE" or ""))
 	end
 end
 
@@ -2184,5 +2159,5 @@ xpcall(function()
 	task.spawn(function()
 		while not S.closed do logPos(false); logStage(false); task.wait(1.0) end
 	end)
-	print("[BUTO] Main Menu aktif (<200 Locals + Reward Value + Dodge Kumbakarna Tengah)")
+	print("[BUTO] Main Menu aktif (Dodge Kumba Light + Reward Value)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
