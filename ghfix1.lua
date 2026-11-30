@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Kumba Durga-Style)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Groundslam Kumba)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -54,8 +54,8 @@ local C = {
 	autoDodge = true,
 	dodgeKey = Enum.KeyCode.Q,
 	dodgeCd = 1.1,
-	kumbaDodgeRange = 32,
-	kumbaDodgeCd = 0.75,
+	kumbaDodgeRange = 46,
+	kumbaDodgeCd = 0.55,
 	antiFling = true,
 	maxLinVel = 65,
 	maxAngVel = 12,
@@ -343,7 +343,6 @@ local function isDurgaDefeatedCtx(hrp, model, remGui)
 	return false
 end
 
--- Helper Waktu, GUI & Delay
 local function fmtHMS(sec)
 	local t = math.max(0, math.floor(tonumber(sec) or 0))
 	return string.format("%02d:%02d:%02d", math.floor(t / 3600), math.floor((t % 3600) / 60), t % 60)
@@ -868,7 +867,6 @@ F.refreshHist = function()
 	UI.histScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(0, n * 29))
 end
 
--- Route, Spawn & PVP
 local function resetRoute(startIdx, resetProg)
 	local idx = math.clamp(startIdx or 1, 1, #C.waypoints)
 	S.wp.index = idx; S.wp.clearedAt = nil; S.wp.delayUntil = 0; S.wp.delayReason = ""
@@ -940,7 +938,6 @@ local function getLocName(hrp)
 	return (type(a) == "string" and a ~= "") and a or nil
 end
 
--- Reward & Nominal / Nilai Hadiah
 local function isInsideChestGui(obj)
 	if not obj or not obj.Parent or obj == UI.gui or obj:IsDescendantOf(UI.gui) then return false end
 	local anc = obj.Parent
@@ -1084,7 +1081,6 @@ local function hookRewards()
 	end
 end
 
--- FPS Boost
 local function isProtected(inst)
 	return not inst or inst == UI.gui or inst:IsDescendantOf(UI.gui)
 		or (player.Character and (inst == player.Character or inst:IsDescendantOf(player.Character)))
@@ -1206,7 +1202,6 @@ F.applyFps = function(en)
 	end
 end
 
--- Config
 local function packCfg()
 	return {
 		menuMode = S.mode, heightOffset = C.dynH and C.savedH or C.h, slot1WeaponName = S.lockedSlot1 or C.slot1Weapon,
@@ -1289,7 +1284,6 @@ F.refreshCfgs = function()
 	UI.cfgScroll.CanvasSize = UDim2.new(0, 0, 0, #names * 18)
 end
 
--- Combat, Enemy & Navigation
 local function setFarmCollide(char, dis)
 	if not char then return end
 	if dis then
@@ -1412,7 +1406,7 @@ local function durgaAttacking(dm, hrp)
 	return false
 end
 
--- Dodge Khusus Kumbakarna (Pola Bathari Durga + Cache Ringan)
+-- Dodge Khusus Kumbakarna (Termasuk Groundslam AoE)
 local function hookKumbakarnaWatch(km)
 	if not km or not km:IsA("Model") or S.kumbaWatch.hooked[km] then return end
 	S.kumbaWatch.hooked[km] = true
@@ -1459,6 +1453,18 @@ local function getActiveKumbakarna()
 	return nil, nil, nil
 end
 
+local function isSlamStr(s)
+	local l = tostring(s or ""):lower()
+	return l ~= "" and (
+		string.find(l, "slam", 1, true) ~= nil
+		or string.find(l, "ground", 1, true) ~= nil
+		or string.find(l, "banting", 1, true) ~= nil
+		or string.find(l, "hentak", 1, true) ~= nil
+		or string.find(l, "smash", 1, true) ~= nil
+		or string.find(l, "stomp", 1, true) ~= nil
+	)
+end
+
 local function kumbakarnaAttacking(km, kr, hrp)
 	if not km or not km.Parent or not kr or not kr.Parent or not hrp or not hrp.Parent then return false end
 	if km:GetAttribute("Stunned") == true or km:GetAttribute("Tidur") == true then return false end
@@ -1467,23 +1473,36 @@ local function kumbakarnaAttacking(km, kr, hrp)
 	if dist > C.kumbaDodgeRange then return false end
 
 	local aksi = tostring(km:GetAttribute("Aksi") or "")
+	local aksiLow = aksi:lower()
 	local dur = tonumber(km:GetAttribute("AksiDur")) or 0
 	local combo = tonumber(km:GetAttribute("Combo")) or 0
 
-	local chg = (aksi ~= "" and aksi:lower() ~= "diam" and (aksi ~= S.kumbaWatch.lastAksi or (dur > 0 and dur ~= S.kumbaWatch.lastAksiDur)))
+	local slamAttr = isSlamStr(aksi)
+		or isSlamStr(km:GetAttribute("Serangan"))
+		or isSlamStr(km:GetAttribute("Skill"))
+		or isSlamStr(km:GetAttribute("Status"))
+		or km:GetAttribute("GroundSlam") == true
+		or km:GetAttribute("Slam") == true
+
+	local chg = (aksi ~= "" and aksiLow ~= "diam" and (aksi ~= S.kumbaWatch.lastAksi or (dur > 0 and dur ~= S.kumbaWatch.lastAksiDur)))
 		or (combo > 0 and combo ~= S.kumbaWatch.lastCombo)
 
 	S.kumbaWatch.lastAksi = aksi
 	S.kumbaWatch.lastAksiDur = dur
 	S.kumbaWatch.lastCombo = combo
 
-	if chg or (aksi ~= "" and aksi:lower() ~= "diam" and dur > 0) then
+	-- Groundslam adalah AoE sekitar Kumbakarna, jadi cek radius penuh tanpa membatasi arah hadap
+	if slamAttr and (dur > 0 or chg or dist <= C.kumbaDodgeRange) then
 		return true
 	end
 
-	if dist <= 22 then
+	if chg or (aksi ~= "" and aksiLow ~= "diam" and dur > 0) then
+		return true
+	end
+
+	if dist <= 26 then
 		local d = hrp.Position - kr.Position
-		if d.Magnitude > 0.01 and kr.CFrame.LookVector:Dot(d.Unit) > 0.68 and aksi:lower() ~= "diam" then
+		if d.Magnitude > 0.01 and kr.CFrame.LookVector:Dot(d.Unit) > 0.65 and aksiLow ~= "diam" then
 			return true
 		end
 	end
@@ -1501,7 +1520,7 @@ local function tryKumbakarnaDodge(hrp, hum)
 
 	local km, kh, kr = getActiveKumbakarna()
 	if not km or not kh or not kr then return false end
-	if (kr.Position - hrp.Position).Magnitude > (C.kumbaDodgeRange + 8) then return false end
+	if (kr.Position - hrp.Position).Magnitude > (C.kumbaDodgeRange + 10) then return false end
 
 	local hp = hum.Health
 	local drop = (S.lastHealth ~= nil and hp < S.lastHealth)
@@ -1868,7 +1887,6 @@ local function farmStep(char, hrp, hum)
 	end
 end
 
--- Events & UI Bindings
 local function hookChar(nc)
 	for _, c in ipairs(M.charConn) do pcall(function() c:Disconnect() end) end
 	table.clear(M.charConn)
@@ -2072,7 +2090,6 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	end
 end))
 
--- Console Log
 local function extractStage(raw)
 	if type(raw) ~= "string" then return nil end
 	local cl = raw:gsub("^%s+", ""):gsub("%s+$", "")
@@ -2155,5 +2172,5 @@ xpcall(function()
 	task.spawn(function()
 		while not S.closed do logPos(false); logStage(false); task.wait(1.0) end
 	end)
-	print("[BUTO] Main Menu aktif (Dodge Kumba Durga-Style + Reward Value)")
+	print("[BUTO] Main Menu aktif (Dodge Groundslam Kumba + Reward Value)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
