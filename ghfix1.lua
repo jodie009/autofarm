@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Groundslam Kumba + Dungeon Hutan)...") end)
+pcall(function() print("[BUTO] Memulai skrip Mobile 960x540 (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Groundslam Kumba + Dungeon Hutan)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -15,9 +15,11 @@ local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 15)
 
 local C = {
+	refW = 960,
+	refH = 540,
 	panelW = 210,
 	minH = 112,
-	maxH = 520,
+	maxH = 490,
 	titleH = 24,
 	tabH = 24,
 	cardGap = 4,
@@ -43,8 +45,9 @@ local C = {
 	prioIndrajit = true,
 	prioSrigala = true,
 	slot1Weapon = "",
-	kerisPos = Vector2.new(540, 260),
-	ultPos = Vector2.new(677, 506),
+	-- Posisi tombol Attack (Keris) pada resolusi 960x540 (kanan bawah, di bawah tombol dash & kanan tombol Brajamusti)
+	kerisPos = Vector2.new(575, 415),
+	ultPos = Vector2.new(305, 405),
 	autoUlt = true,
 	ultCd = 1.5,
 	ultKey = Enum.KeyCode.R,
@@ -60,7 +63,7 @@ local C = {
 	maxLinVel = 65,
 	maxAngVel = 12,
 	scanInterval = 3.0,
-	cfgFile = "ButoAutoFarm_Configs.json",
+	cfgFile = "ButoAutoFarm_Mobile960x540_Configs.json",
 	waypoints = {
 		Vector3.new(434.0, 220.2, -88.1),
 		Vector3.new(806.4, 239.3, 78.6),
@@ -472,9 +475,13 @@ end
 local function tapPos(pos, allowBottom)
 	if S.closed then return end
 	local cam = Workspace.CurrentCamera
-	local vp = cam and cam.ViewportSize or Vector2.new(540, 960)
-	local maxY = allowBottom and math.max(120, vp.Y - 12) or math.max(120, math.min(vp.Y * 0.72, vp.Y - 120))
-	local tp = Vector2.new(math.clamp(pos.X, 20, math.max(80, vp.X - 20)), math.clamp(pos.Y, 40, maxY))
+	local vp = cam and cam.ViewportSize or Vector2.new(C.refW, C.refH)
+	local sx = (vp.X > 0) and (vp.X / C.refW) or 1
+	local sy = (vp.Y > 0) and (vp.Y / C.refH) or 1
+	local rawX = pos.X * sx
+	local rawY = pos.Y * sy
+	local maxY = allowBottom and math.max(120, vp.Y - 4) or math.max(120, math.min(vp.Y * 0.85, vp.Y - 30))
+	local tp = Vector2.new(math.clamp(rawX, 10, math.max(80, vp.X - 10)), math.clamp(rawY, 20, maxY))
 	if VIM then
 		pcall(function()
 			VIM:SendMouseButtonEvent(tp.X, tp.Y, 0, true, game, 1)
@@ -504,7 +511,12 @@ local function pressKey(kc)
 	return false
 end
 
--- UI Setup
+local function triggerAttack(tool)
+	if tool then pcall(function() tool:Activate() end) end
+	tapPos(C.kerisPos, true)
+end
+
+-- UI Setup (Mobile 960x540)
 local function mountGui(sg)
 	local gh = (typeof(gethui) == "function") and gethui() or nil
 	for _, parent in ipairs({ playerGui, gh, game:GetService("CoreGui") }) do
@@ -568,7 +580,7 @@ UI.title.Size = UDim2.new(1, -40, 1, 0)
 UI.title.Position = UDim2.new(0, 6, 0, 0)
 UI.title.BackgroundTransparency = 1
 UI.title.TextColor3 = Color3.fromRGB(255, 255, 255)
-UI.title.Text = "BUTO MAIN MENU"
+UI.title.Text = "BUTO MENU (960x540)"
 UI.title.TextXAlignment = Enum.TextXAlignment.Left
 UI.title.Font = Enum.Font.SourceSansBold
 UI.title.TextSize = C.txtSz
@@ -820,7 +832,7 @@ UI.histBtn.BackgroundColor3 = Color3.fromRGB(68, 92, 148); UI.histBtn.TextColor3
 UI.histBtn.Text = "History (0)"; UI.histBtn.Font = Enum.Font.SourceSansBold; UI.histBtn.TextSize = C.txtSz; UI.histBtn.ZIndex = 14; UI.histBtn.Parent = bStat; corner(UI.histBtn, 3)
 
 UI.miniFrame = Instance.new("Frame")
-UI.miniFrame.Size = UDim2.fromOffset(C.panelW, 114); UI.miniFrame.Position = UDim2.fromOffset(12, 44)
+UI.miniFrame.Size = UDim2.fromOffset(C.panelW, 114); UI.miniFrame.Position = UDim2.fromOffset(10, 32)
 UI.miniFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 32); UI.miniFrame.BorderSizePixel = 0; UI.miniFrame.Visible = false; UI.miniFrame.ZIndex = 20; UI.miniFrame.Parent = UI.gui; corner(UI.miniFrame, 6)
 
 local mBar = Instance.new("Frame"); mBar.Size = UDim2.new(1, 0, 0, C.titleH); mBar.BackgroundColor3 = Color3.fromRGB(62, 54, 36); mBar.BorderSizePixel = 0; mBar.ZIndex = 21; mBar.Parent = UI.miniFrame; corner(mBar, 6)
@@ -832,7 +844,7 @@ UI.miniLbl.BackgroundTransparency = 1; UI.miniLbl.TextColor3 = Color3.fromRGB(23
 UI.miniLbl.TextYAlignment = Enum.TextYAlignment.Top; UI.miniLbl.TextWrapped = true; UI.miniLbl.Font = Enum.Font.SourceSans; UI.miniLbl.TextSize = C.txtSz; UI.miniLbl.ZIndex = 22; UI.miniLbl.Parent = UI.miniFrame
 
 UI.histFrame = Instance.new("Frame")
-UI.histFrame.Size = UDim2.fromOffset(C.panelW, 210); UI.histFrame.Position = UDim2.fromOffset(258, 80)
+UI.histFrame.Size = UDim2.fromOffset(C.panelW, 200); UI.histFrame.Position = UDim2.fromOffset(228, 32)
 UI.histFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 32); UI.histFrame.BorderSizePixel = 0; UI.histFrame.Visible = false; UI.histFrame.ZIndex = 20; UI.histFrame.Parent = UI.gui; corner(UI.histFrame, 6)
 
 local hBar = Instance.new("Frame"); hBar.Size = UDim2.new(1, 0, 0, C.titleH); hBar.BackgroundColor3 = Color3.fromRGB(48, 56, 82); hBar.BorderSizePixel = 0; hBar.ZIndex = 21; hBar.Parent = UI.histFrame; corner(hBar, 6)
@@ -1596,6 +1608,7 @@ local function tryUlt()
 	if (S.mode ~= "tengah" and S.mode ~= "dungeon hutan") or S.closed or not C.autoUlt or (os.clock() - S.lastUlt) < C.ultCd then return false end
 	S.lastUlt = os.clock()
 	local fired = pressKey(C.ultKey or Enum.KeyCode.R)
+	tapPos(C.ultPos, true)
 	if not (S.cachedUltRemote and S.cachedUltRemote.Parent) then
 		S.cachedUltRemote = nil
 		for _, r in ipairs({ ReplicatedStorage, player.Character, player:FindFirstChild("Backpack") }) do
@@ -1758,8 +1771,7 @@ local function stepWp(hrp, tool, dodged)
 		if sr and sr.Parent then
 			S.activeModel = sm; S.activePart = sr; updHeight(sm); expandHb(sm); tpPos(hrp, sr.Position)
 			setStatus(string.format("[STOP NEXT WP | Srigala Kresna] Titik %d/%d (%.0fm)\nTool: %s | Atas: %d%s", S.srigala.resumeIndex, tot, (hrp.Position - sr.Position).Magnitude, tool and tool.Name or "None", C.h, dodged and " | DODGE" or ""))
-			if tool then pcall(function() tool:Activate() end) end
-			tapPos(C.kerisPos)
+			triggerAttack(tool)
 		end
 		return
 	elseif S.srigala.model ~= nil or S.srigala.resumeIndex ~= nil then
@@ -1800,8 +1812,7 @@ local function stepWp(hrp, tool, dodged)
 		if remGui == 1 or isDurga(em) then S.wp.armedLast = true; S.wp.lastEnemyModel = em; S.wp.lastEnemyHum = eh end
 		updHeight(em); expandHb(em); tpPos(hrp, er.Position)
 		setStatus(string.format("[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s", S.wp.index, tot, em.Name, (hrp.Position - er.Position).Magnitude, tool and tool.Name or "None", C.h, dodged and " | DODGE" or ""))
-		if tool then pcall(function() tool:Activate() end) end
-		tapPos(C.kerisPos)
+		triggerAttack(tool)
 		return
 	end
 
@@ -1906,8 +1917,7 @@ local function farmStep(char, hrp, hum)
 		updHeight(ch.model); expandHb(ch.model); tpPos(hrp, ch.root.Position)
 		local uf = tryUlt()
 		setStatus(string.format("[SCAN STOP | Sisa:%d] %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
-		if tool then pcall(function() tool:Activate() end) end
-		tapPos(C.kerisPos)
+		triggerAttack(tool)
 	else
 		pruneBatch(pos); S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); tryUlt()
 		local idleMsg = (S.mode == "dungeon hutan") and "Cari Buto Cakil / Aswatama (Hutan)" or "Cari Kumbakarna/Indrajit (Tengah)"
@@ -1951,9 +1961,9 @@ onClick(UI.miniBtn, function()
 	if S.closed then return end
 	S.minimizedMode = true; UI.frame.Visible = false; UI.restoreBtn.Visible = true
 	F.renderStatus(); F.refreshHist()
-	local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
-	local sx = math.clamp(12, 4, math.max(4, vp.X - C.panelW - 4))
-	local sy = math.clamp(44, 4, math.max(4, vp.Y - UI.miniFrame.Size.Y.Offset - 4))
+	local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(C.refW, C.refH)
+	local sx = math.clamp(10, 4, math.max(4, vp.X - C.panelW - 4))
+	local sy = math.clamp(32, 4, math.max(4, vp.Y - UI.miniFrame.Size.Y.Offset - 4))
 	UI.miniFrame.Position = UDim2.fromOffset(sx, sy)
 	local hx = (sx + C.panelW + 8 + C.panelW > vp.X - 4) and sx or (sx + C.panelW + 8)
 	local hy = (hx == sx) and math.min(math.max(4, vp.Y - UI.histFrame.Size.Y.Offset - 4), sy + UI.miniFrame.Size.Y.Offset + 6) or sy
@@ -1985,7 +1995,7 @@ onClick(UI.histBtn, function()
 	if UI.histFrame.Visible then
 		if not S.minimizedMode then
 			local mp, ms = UI.frame.AbsolutePosition, UI.frame.AbsoluteSize
-			local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
+			local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(C.refW, C.refH)
 			local x = (mp.X + ms.X + 8 + C.panelW > vp.X - 4) and math.max(4, mp.X - C.panelW - 8) or (mp.X + ms.X + 8)
 			UI.histFrame.Position = UDim2.fromOffset(math.floor(x), math.floor(mp.Y))
 		end
@@ -2206,5 +2216,5 @@ xpcall(function()
 	task.spawn(function()
 		while not S.closed do logPos(false); logStage(false); task.wait(1.0) end
 	end)
-	print("[BUTO] Main Menu aktif (Dodge Groundslam Kumba + Reward Value + Dungeon Hutan)")
+	print("[BUTO] Mobile 960x540 aktif (Keris Attack Pos + Dungeon Hutan)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
