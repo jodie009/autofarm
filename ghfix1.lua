@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga Sampai Spawn + Srigala Kresna Stop Next WP + Save/Resume Titik)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga Sampai Spawn + Srigala Kresna Stop Next WP + Save/Resume Titik + Reward All)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -1425,7 +1425,7 @@ local function getCurrentLocationName(hrp)
 	return nil
 end
 
--- Chest Reward Listener
+-- Chest Reward Listener (Solusi 2)
 local function isInsideDurgaChestGui(obj)
 	if not obj or not obj.Parent or obj == ui.gui or obj:IsDescendantOf(ui.gui) then
 		return false
@@ -1449,56 +1449,88 @@ local function isInsideDurgaChestGui(obj)
 end
 
 local function isValidChestReward(rawText)
-	local clean = tostring(rawText or ""):gsub("^%s+", ""):gsub("%s+$", "")
-	if clean == "" or #clean > 36 or string.find(clean, "[·|/\n]") then
+	local clean = tostring(rawText or ""):gsub("<[^>]+>", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+	if clean == "" or #clean > 45 then
 		return nil
 	end
+
 	local low = clean:lower()
+
+	-- Abaikan teks keterangan/narasi UI yang bukan nama atau nominal hadiah utama
 	if string.find(low, "pemenang", 1, true)
+		or string.find(low, "diterima", 1, true)
+		or string.find(low, "saldo diperbarui", 1, true)
 		or string.find(low, "putaran gratis", 1, true)
 		or string.find(low, "untuk mendapatkan", 1, true)
 		or string.find(low, "peti anugerah", 1, true)
 		or string.find(low, "takdir harta", 1, true)
 		or string.find(low, "tersimpan di data peran", 1, true)
+		or string.find(low, "klik", 1, true)
+		or string.find(low, "tutup", 1, true)
 		or string.find(low, "@", 1, true)
+		or string.find(clean, "·", 1, true)
 	then
 		return nil
 	end
-	if low == "joran naga geni" or low == "joran naga negi" or string.match(low, "^joran%s*naga%s*geni%s*%(?1x?%)?$") or string.match(low, "^1x%s*joran%s*naga%s*geni$") then
-		return "Joran Naga Geni", true
+
+	-- Abaikan tanda baca/angka kosong yang tidak bermakna
+	if string.match(clean, "^[%p%s]+$") or string.match(low, "^%d+$") then
+		return nil
 	end
-	local multA = string.match(low, "^putaran%s*peran%s*([1-5])%s*x$") or string.match(low, "^putaran%s*peran%s*x%s*([1-5])$") or string.match(low, "^putaran%s*peran%s*%(([1-5])x?%)$")
+
+	-- Normalisasi Putaran Peran agar bisa digabung dengan pengali 1x-5x
+	local multA = string.match(low, "^putaran%s*peran%s*([1-5])%s*x$")
+		or string.match(low, "^putaran%s*peran%s*x%s*([1-5])$")
+		or string.match(low, "^putaran%s*peran%s*%(([1-5])x?%)$")
 	if multA then
 		return string.format("Putaran Peran %sx", multA), true
 	end
-	local multB = string.match(low, "^([1-5])%s*x%s*putaran%s*peran$") or string.match(low, "^x%s*([1-5])%s*putaran%s*peran$")
+
+	local multB = string.match(low, "^([1-5])%s*x%s*putaran%s*peran$")
+		or string.match(low, "^x%s*([1-5])%s*putaran%s*peran$")
 	if multB then
 		return string.format("Putaran Peran %sx", multB), true
 	end
+
 	if low == "putaran peran" then
 		return "Putaran Peran", false
 	end
-	return nil
+
+	return clean, true
 end
 
-local function findSiblingMultiplier(obj)
+local function findSiblingRewardPair(obj)
 	local container = obj and obj.Parent
-	for _ = 1, 2 do
+	local mult = nil
+	local detail = nil
+	for _ = 1, 3 do
 		if not container or container == playerGui then
 			break
 		end
 		for _, desc in ipairs(container:GetDescendants()) do
-			if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc ~= obj and desc.Visible then
-				local txt = tostring(desc.Text or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-				local m = string.match(txt, "^([1-5])%s*x$") or string.match(txt, "^x%s*([1-5])$")
-				if m then
-					return m
+			if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc ~= obj then
+				local txt = tostring(desc.Text or ""):gsub("<[^>]+>", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+				local low = txt:lower()
+				if not mult then
+					local m = string.match(low, "^([1-5])%s*x$") or string.match(low, "^x%s*([1-5])$")
+					if m then
+						mult = m
+					end
+				end
+				if not detail and txt ~= "" then
+					local validExtra = isValidChestReward(txt)
+					if validExtra and validExtra:lower() ~= tostring(obj.Text or ""):lower() then
+						detail = validExtra
+					end
 				end
 			end
 		end
+		if mult or detail then
+			break
+		end
 		container = container.Parent
 	end
-	return nil
+	return mult, detail
 end
 
 local function commitRewardObtained(finalText)
@@ -1537,10 +1569,14 @@ local function recordRewardObtained(rewardText, sourceObj)
 	if not extracted then
 		return
 	end
-	if not isComplete and extracted == "Putaran Peran" then
-		local m = findSiblingMultiplier(sourceObj)
-		if m then
-			extracted = string.format("Putaran Peran %sx", m)
+	local mult, detail = findSiblingRewardPair(sourceObj)
+	if not isComplete and extracted == "Putaran Peran" and mult then
+		extracted = string.format("Putaran Peran %sx", mult)
+	elseif detail and not string.find(extracted:lower(), detail:lower(), 1, true) then
+		if string.match(extracted, "^%+") and not string.match(detail, "^%+") then
+			extracted = string.format("%s (%s)", detail, extracted)
+		else
+			extracted = string.format("%s (%s)", extracted, detail)
 		end
 	end
 	state.pendingRewardCandidate = extracted
@@ -1553,7 +1589,7 @@ local function recordRewardObtained(rewardText, sourceObj)
 		end
 		local finalText = state.pendingRewardCandidate
 		if finalText == "Putaran Peran" then
-			local m = findSiblingMultiplier(state.pendingRewardObj)
+			local m = select(1, findSiblingRewardPair(state.pendingRewardObj))
 			finalText = m and string.format("Putaran Peran %sx", m) or "Putaran Peran 1x"
 		end
 		commitRewardObtained(finalText)
@@ -3510,7 +3546,7 @@ xpcall(function()
 		end
 	end)
 
-	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Hold Durga Sampai Spawn + Srigala Kresna Stop Next WP + Save/Resume Titik)")
+	print("[BUTO] Main Menu aktif (Waypoint Jembatan + Hold Durga Sampai Spawn + Srigala Kresna Stop Next WP + Save/Resume Titik + Reward All)")
 end, function(err)
 	warn("[BUTO] Init error: " .. tostring(err))
 end)
