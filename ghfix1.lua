@@ -74,6 +74,7 @@ local DUNGEON_WAYPOINTS = {
 }
 
 local DURGA_PEAK_POS = DUNGEON_WAYPOINTS[#DUNGEON_WAYPOINTS]
+local DURGA_PEAK_RADIUS = 65
 
 local cfg = {
 	defaultHeight = 9,
@@ -307,25 +308,11 @@ local function isBathariDurgaModel(m)
 	return false
 end
 
-local function getDungeonTingkatNumber()
-	local val = Workspace:GetAttribute("DungeonTingkat")
-	if type(val) == "number" then
-		return val
-	elseif type(val) == "string" then
-		return tonumber(string.match(val, "%d+"))
-	end
-	return nil
-end
-
 local function isAtDurgaPeakArea(hrp)
 	if routeState.index >= #DUNGEON_WAYPOINTS then
 		return true
 	end
-	local tingkat = getDungeonTingkatNumber()
-	if tingkat and tingkat >= 6 then
-		return true
-	end
-	if hrp and hrp.Parent and (hrp.Position - DURGA_PEAK_POS).Magnitude <= 260 then
+	if hrp and hrp.Parent and (hrp.Position - DURGA_PEAK_POS).Magnitude <= DURGA_PEAK_RADIUS then
 		return true
 	end
 	return false
@@ -431,11 +418,11 @@ local function getActiveTeleportDelayRemaining()
 	return 0, ""
 end
 
-local function isDurgaOrFinalStageContext(hrp, model)
+local function isDurgaDefeatedContext(hrp, model, remGui)
 	if isBathariDurgaModel(model) then
-		return true
+		return remGui == nil or remGui <= 0
 	end
-	return isAtDurgaPeakArea(hrp)
+	return isAtDurgaPeakArea(hrp) and remGui == 0
 end
 
 local function clearDurgaDefeatHold()
@@ -509,7 +496,7 @@ local function trackLastEnemyDefeat(remGui, currentEnemyModel, currentEnemyHum)
 		routeState.lastEnemyModel = nil
 		routeState.lastEnemyHum = nil
 		local _, myHrp = getMyChar()
-		if (isBathariDurgaModel(trackedModel) or isAtDurgaPeakArea(myHrp)) and (remGui == nil or remGui <= 0) then
+		if isDurgaDefeatedContext(myHrp, trackedModel, remGui) then
 			activateDurgaDefeatHold(myHrp, "Bathari Durga kalah -> Stop TP waypoint, tunggu kembali ke spawn...", remGui)
 			return
 		end
@@ -2467,7 +2454,7 @@ local function stepDungeonWaypointRoute(hrp, tool, dodged)
 		routeState.clearedAt = nil
 		state.activeModel = enemyModel
 		state.activePart = enemyRoot
-		if remGui == 1 or isAtDurgaPeakArea(hrp) or isBathariDurgaModel(enemyModel) then
+		if remGui == 1 or isBathariDurgaModel(enemyModel) then
 			routeState.armedForLastEnemy = true
 			routeState.lastEnemyModel = enemyModel
 			routeState.lastEnemyHum = enemyHum
@@ -3075,7 +3062,7 @@ table.insert(collections.connections, RunService.Heartbeat:Connect(function()
 			teleportToLocation(hrp, state.activePart.Position)
 		else
 			local remGui = getRemainingDungeonEnemiesFromGui()
-			if not state.spawnResetDoneForVisit and isDurgaOrFinalStageContext(hrp, state.activeModel) and (remGui == nil or remGui <= 0) then
+			if not state.spawnResetDoneForVisit and isDurgaDefeatedContext(hrp, state.activeModel, remGui) then
 				activateDurgaDefeatHold(hrp, "Bathari Durga kalah -> Stop TP waypoint, tunggu kembali ke spawn...", remGui)
 			elseif state.mode == "dungeon hijau" and routeState.armedForLastEnemy then
 				startTeleportDelay(TELEPORT_DELAY_DURATION, "Musuh terakhir (1) kalah")
