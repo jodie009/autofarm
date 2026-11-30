@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Kumba Light)...") end)
+pcall(function() print("[BUTO] Memulai skrip (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Kumba Durga-Style)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -54,7 +54,7 @@ local C = {
 	autoDodge = true,
 	dodgeKey = Enum.KeyCode.Q,
 	dodgeCd = 1.1,
-	kumbaDodgeRange = 45,
+	kumbaDodgeRange = 32,
 	kumbaDodgeCd = 0.75,
 	antiFling = true,
 	maxLinVel = 65,
@@ -183,11 +183,11 @@ local S = {
 		model = nil,
 		hum = nil,
 		root = nil,
-		lastDodge = 0,
-		lastAnimMark = 0,
+		lastAksi = nil,
+		lastAksiDur = nil,
 		lastCombo = 0,
-		lastJedaSerang = 0,
-		lastLenganTurun = nil,
+		lastDodge = 0,
+		lastCheck = 0,
 		hooked = setmetatable({}, { __mode = "k" }),
 	},
 	batch = { locked = false, queue = {}, currentModel = nil },
@@ -889,7 +889,7 @@ end
 local function resetOnSpawn()
 	clearDurgaHold()
 	S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
-	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil
+	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil; S.kumbaWatch.lastAksi = nil; S.kumbaWatch.lastAksiDur = nil; S.kumbaWatch.lastCombo = 0
 	S.lastLocName = nil
 	resetRewardLock()
 end
@@ -1412,64 +1412,13 @@ local function durgaAttacking(dm, hrp)
 	return false
 end
 
--- Dodge Khusus Serangan Kumbakarna (Ringan / Event-Driven)
-local function isKumbaAttackAnimName(animName)
-	local l = string.lower(tostring(animName or ""))
-	if l == "" or string.find(l, "jalan", 1, true) or string.find(l, "kudakuda", 1, true) or string.find(l, "block", 1, true) then
-		return false
-	end
-	for _, kw in ipairs({
-		"jab", "pukul", "hook", "tendang", "sabit", "lompat", "hantam",
-		"angkat", "udara", "serang", "attack", "slam", "smash", "hit"
-	}) do
-		if string.find(l, kw, 1, true) then
-			return true
-		end
-	end
-	return false
-end
-
+-- Dodge Khusus Kumbakarna (Pola Bathari Durga + Cache Ringan)
 local function hookKumbakarnaWatch(km)
 	if not km or not km:IsA("Model") or S.kumbaWatch.hooked[km] then return end
 	S.kumbaWatch.hooked[km] = true
 	S.kumbaWatch.model = km
 	S.kumbaWatch.hum = km:FindFirstChildOfClass("Humanoid") or km:FindFirstChildWhichIsA("Humanoid", true)
 	S.kumbaWatch.root = targetRoot(km)
-
-	table.insert(M.conn, km.AttributeChanged:Connect(function(attr)
-		if S.closed or S.mode ~= "tengah" then return end
-		if attr == "Combo" then
-			local cVal = tonumber(km:GetAttribute("Combo")) or 0
-			if cVal > 0 and cVal ~= S.kumbaWatch.lastCombo then
-				S.kumbaWatch.lastAnimMark = os.clock()
-			end
-			S.kumbaWatch.lastCombo = cVal
-		elseif attr == "JedaSerang" then
-			local jVal = tonumber(km:GetAttribute("JedaSerang")) or 0
-			if jVal > 0 and jVal ~= S.kumbaWatch.lastJedaSerang then
-				S.kumbaWatch.lastAnimMark = os.clock()
-			end
-			S.kumbaWatch.lastJedaSerang = jVal
-		elseif attr == "LenganTurun" then
-			local lt = km:GetAttribute("LenganTurun")
-			if lt == false and S.kumbaWatch.lastLenganTurun ~= false then
-				S.kumbaWatch.lastAnimMark = os.clock()
-			end
-			S.kumbaWatch.lastLenganTurun = lt
-		end
-	end))
-
-	local kh = S.kumbaWatch.hum
-	if kh then
-		local src = kh:FindFirstChildOfClass("Animator") or kh:FindFirstChildWhichIsA("Animator", true) or kh
-		table.insert(M.conn, src.AnimationPlayed:Connect(function(track)
-			if S.closed or S.mode ~= "tengah" then return end
-			local aName = track and track.Animation and track.Animation.Name or ""
-			if isKumbaAttackAnimName(aName) then
-				S.kumbaWatch.lastAnimMark = os.clock()
-			end
-		end))
-	end
 end
 
 local function getActiveKumbakarna()
@@ -1480,16 +1429,65 @@ local function getActiveKumbakarna()
 	end
 	w.model = nil; w.hum = nil; w.root = nil
 
-	local mf = Workspace:FindFirstChild("Musuh")
-	local km = mf and mf:FindFirstChild("Kumbakarna")
-	if km and isKumbakarnaBoss(km) then
-		local h = km:FindFirstChildOfClass("Humanoid") or km:FindFirstChildWhichIsA("Humanoid", true)
+	if S.activeModel and S.activeModel.Parent and isKumbakarnaBoss(S.activeModel) then
+		local h = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
 		if h and h.Health > 0 then
-			hookKumbakarnaWatch(km)
+			hookKumbakarnaWatch(S.activeModel)
 			return w.model, w.hum, w.root
 		end
 	end
+
+	for _, e in ipairs(M.enemyCache) do
+		if e.isKumbakarna and e.model and e.model.Parent and e.hum and e.hum.Health > 0 then
+			hookKumbakarnaWatch(e.model)
+			return w.model, w.hum, w.root
+		end
+	end
+
+	local mf = Workspace:FindFirstChild("Musuh")
+	if mf then
+		for _, ch in ipairs(mf:GetChildren()) do
+			if isKumbakarnaBoss(ch) then
+				local h = ch:FindFirstChildOfClass("Humanoid") or ch:FindFirstChildWhichIsA("Humanoid", true)
+				if h and h.Health > 0 then
+					hookKumbakarnaWatch(ch)
+					return w.model, w.hum, w.root
+				end
+			end
+		end
+	end
 	return nil, nil, nil
+end
+
+local function kumbakarnaAttacking(km, kr, hrp)
+	if not km or not km.Parent or not kr or not kr.Parent or not hrp or not hrp.Parent then return false end
+	if km:GetAttribute("Stunned") == true or km:GetAttribute("Tidur") == true then return false end
+
+	local dist = (kr.Position - hrp.Position).Magnitude
+	if dist > C.kumbaDodgeRange then return false end
+
+	local aksi = tostring(km:GetAttribute("Aksi") or "")
+	local dur = tonumber(km:GetAttribute("AksiDur")) or 0
+	local combo = tonumber(km:GetAttribute("Combo")) or 0
+
+	local chg = (aksi ~= "" and aksi:lower() ~= "diam" and (aksi ~= S.kumbaWatch.lastAksi or (dur > 0 and dur ~= S.kumbaWatch.lastAksiDur)))
+		or (combo > 0 and combo ~= S.kumbaWatch.lastCombo)
+
+	S.kumbaWatch.lastAksi = aksi
+	S.kumbaWatch.lastAksiDur = dur
+	S.kumbaWatch.lastCombo = combo
+
+	if chg or (aksi ~= "" and aksi:lower() ~= "diam" and dur > 0) then
+		return true
+	end
+
+	if dist <= 22 then
+		local d = hrp.Position - kr.Position
+		if d.Magnitude > 0.01 and kr.CFrame.LookVector:Dot(d.Unit) > 0.68 and aksi:lower() ~= "diam" then
+			return true
+		end
+	end
+	return false
 end
 
 local function tryKumbakarnaDodge(hrp, hum)
@@ -1503,15 +1501,13 @@ local function tryKumbakarnaDodge(hrp, hum)
 
 	local km, kh, kr = getActiveKumbakarna()
 	if not km or not kh or not kr then return false end
-	if km:GetAttribute("Tidur") == true or km:GetAttribute("Stunned") == true then return false end
-	if (kr.Position - hrp.Position).Magnitude > C.kumbaDodgeRange then return false end
+	if (kr.Position - hrp.Position).Magnitude > (C.kumbaDodgeRange + 8) then return false end
 
 	local hp = hum.Health
-	local hpDrop = (S.lastHealth ~= nil and hp < S.lastHealth)
+	local drop = (S.lastHealth ~= nil and hp < S.lastHealth)
 	S.lastHealth = hp
 
-	local attacking = (now - (S.kumbaWatch.lastAnimMark or 0)) <= 0.55
-	if attacking or hpDrop then
+	if kumbakarnaAttacking(km, kr, hrp) or drop then
 		S.kumbaWatch.lastDodge = now
 		S.lastDodge = now
 		pressKey(C.dodgeKey)
@@ -1793,7 +1789,7 @@ local function resetRuntime()
 	S.activeModel = nil; S.activePart = nil; S.lastExpandedModel = nil; S.lastHealth = nil
 	S.wp.delayUntil = 0; S.wp.delayReason = ""; S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
 	S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
-	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil
+	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil; S.kumbaWatch.lastAksi = nil; S.kumbaWatch.lastAksiDur = nil; S.kumbaWatch.lastCombo = 0
 	local _, hrp = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	if nearSpawn(hrp) or S.pvpStatus ~= "ON" then resetOnSpawn() end
@@ -2159,5 +2155,5 @@ xpcall(function()
 	task.spawn(function()
 		while not S.closed do logPos(false); logStage(false); task.wait(1.0) end
 	end)
-	print("[BUTO] Main Menu aktif (Dodge Kumba Light + Reward Value)")
+	print("[BUTO] Main Menu aktif (Dodge Kumba Durga-Style + Reward Value)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
