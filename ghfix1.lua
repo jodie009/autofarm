@@ -19,12 +19,12 @@ local C = {
 	spawnPos = Vector3.new(0.0, 204.5, 0.0), simaPos = Vector3.new(0.0, 400.0, 4200.0),
 	spawnRadius = 45, wpScanRadius = 300, wpArriveDist = 22, wpClearDelay = 2.5,
 	tpDelayDur = 11.5, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
-	defaultH = 9, savedH = 9, h = 9, bogadentaH = 2, penyihirH = 8,
-	indrajitH = 7, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
+	defaultH = 9, savedH = 9, h = 9,
+	bogadentaH = 2, penyihirH = 8, indrajitH = 7, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
 	dynH = false, prioPrabuSalya = true, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
 	slot1Weapon = "", kerisPos = Vector2.new(575, 415), ultPos = Vector2.new(305, 405),
 	autoUlt = true, ultCd = 1.5, ultKey = Enum.KeyCode.R,
-	detectRadius = 3500, expandHb = true, hbSize = Vector3.new(14, 18, 14),
+	detectRadius = 3500, expandHb = true, hbSize = Vector3.new(10, 10, 10),
 	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCd = 1.1,
 	kumbaDodgeRange = 46, kumbaDodgeCd = 0.55,
 	antiFling = true, maxLinVel = 65, maxAngVel = 12, scanInterval = 3.0,
@@ -54,7 +54,7 @@ C.durgaPeakPos = C.waypoints[#C.waypoints]
 C.durgaPeakRadius = 85
 
 local S = {
-	mode = "tengah", running = false, closed = false, elapsed = 0, lastTick = nil,
+	mode = "Tengah", running = false, closed = false, elapsed = 0, lastTick = nil,
 	statusLine = "Status: Idle", activeModel = nil, activePart = nil,
 	lastSlotKey = 0, lastEquipTry = 0, lastUlt = 0, lastDodge = 0, lastHealth = nil, lockedSlot1 = nil,
 	lastExpandedModel = nil, lastEnemyCache = 0, lastFallbackScan = 0, cachedUltRemote = nil,
@@ -80,6 +80,16 @@ local M = {
 }
 
 local UI, F = {}, {}
+
+local function normMode(m)
+	local l = tostring(m or ""):lower():gsub("[%s_]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+	if l == "dungeon hijau" or l == "hijau" then return "Dungeon Hijau"
+	elseif l == "dungeon hutan" or l == "hutan" then return "Dungeon Hutan"
+	else return "Tengah" end
+end
+
+local function isModeHijau() return normMode(S.mode) == "Dungeon Hijau" end
+local function isModeHutan() return normMode(S.mode) == "Dungeon Hutan" end
 
 local function normName(model) return model.Name:lower():gsub("[%s_]+", " "):gsub("^%s+", ""):gsub("%s+$", "") end
 local function hasKw(low, list)
@@ -111,7 +121,7 @@ local function isHutanTarget(model)
 	return n == "buto cakil" or n == "buto cakil raksasa" or n == "aswatama" or n == "aswatama raksasa"
 end
 
-local function isHutanAllowed(e) return S.mode ~= "dungeon hutan" or (e and e.model and isHutanTarget(e.model) or false) end
+local function isHutanAllowed(e) return not isModeHutan() or (e and e.model and isHutanTarget(e.model) or false) end
 
 local function getChar()
 	local c = player.Character
@@ -123,6 +133,26 @@ local function getChar()
 		return nil, nil, nil
 	end
 	return c, hrp, hum
+end
+
+local function resetRewardLock() S.chestClaimed = false; S.pendingReward = nil; S.pendingRewardObj = nil; S.pendingRewardToken += 1 end
+local function clearRespawnHold() S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
+
+local function beginRespawnEquipHold(reason, delaySec)
+	if S.closed or not S.running then return end
+	S.respawnWaitUntil = os.clock() + math.max(0.5, tonumber(delaySec) or C.respawnEquipDelay or 2.0)
+	S.respawnWaitReason = tostring(reason or "Menunggu respawn & equip weapon")
+	S.activeModel = nil; S.activePart = nil; S.batch.locked = false; S.batch.currentModel = nil; table.clear(S.batch.queue)
+	local _, hrp = getChar()
+	if hrp and hrp.Parent then hrp.Anchored = false end
+end
+
+local function getRespawnWaitLeft()
+	if S.closed or not S.running then clearRespawnHold(); return 0, "" end
+	local left = (S.respawnWaitUntil or 0) - os.clock()
+	if left > 0 then return left, S.respawnWaitReason end
+	if S.respawnWaitUntil > 0 then S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
+	return 0, ""
 end
 
 local function nearSpawn(hrp) return hrp and hrp.Parent and (hrp.Position - C.spawnPos).Magnitude <= C.spawnRadius end
@@ -315,7 +345,18 @@ local function pressKey(kc)
 	return true
 end
 
-local function triggerAttack(tool) if tool then pcall(function() tool:Activate() end) end; tapPos(C.kerisPos, true) end
+local function tpPos(hrp, pos)
+	if S.closed or not hrp or not hrp.Parent or typeof(pos) ~= "Vector3" or getRespawnWaitLeft() > 0 then return end
+	local hOff = tonumber(C.h) or 9
+	hrp.Anchored = false; hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.CFrame = CFrame.lookAt(pos + Vector3.new(0, hOff, 0), pos)
+	hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+end
+
+local function triggerAttack(tool)
+	if tool then pcall(function() tool:Activate() end) end
+	tapPos(C.kerisPos, true)
+end
 
 local function mountGui(sg)
 	local gh = (typeof(gethui) == "function") and gethui() or nil
@@ -353,7 +394,7 @@ UI.titleBar.Size = UDim2.new(1, 0, 0, C.titleH); UI.titleBar.BackgroundColor3 = 
 
 UI.title = Instance.new("TextLabel")
 UI.title.Size = UDim2.new(1, -40, 1, 0); UI.title.Position = UDim2.new(0, 6, 0, 0); UI.title.BackgroundTransparency = 1
-UI.title.TextColor3 = Color3.fromRGB(255, 255, 255); UI.title.Text = "BUTO MENU (960x540)"; UI.title.TextXAlignment = Enum.TextXAlignment.Left
+UI.title.TextColor3 = Color3.fromRGB(255, 255, 255); UI.title.Text = "Buto Menu (960x540)"; UI.title.TextXAlignment = Enum.TextXAlignment.Left
 UI.title.Font = Enum.Font.SourceSansBold; UI.title.TextSize = C.txtSz; UI.title.ZIndex = 12; UI.title.Parent = UI.titleBar
 
 local function topBtn(txt, xOff, col)
@@ -364,7 +405,7 @@ UI.miniBtn = topBtn("-", -36, Color3.fromRGB(70, 74, 96)); UI.closeBtn = topBtn(
 
 UI.restoreBtn = Instance.new("TextButton")
 UI.restoreBtn.Size = UDim2.fromOffset(72, 28); UI.restoreBtn.Position = UDim2.new(0.5, 0, 0, 8); UI.restoreBtn.AnchorPoint = Vector2.new(0.5, 0)
-UI.restoreBtn.BackgroundColor3 = Color3.fromRGB(44, 46, 62); UI.restoreBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.restoreBtn.Text = "menu"
+UI.restoreBtn.BackgroundColor3 = Color3.fromRGB(44, 46, 62); UI.restoreBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.restoreBtn.Text = "Menu"
 UI.restoreBtn.Font = Enum.Font.SourceSansBold; UI.restoreBtn.TextSize = C.txtSz; UI.restoreBtn.Visible = false; UI.restoreBtn.ZIndex = 50; UI.restoreBtn.Parent = UI.gui; corner(UI.restoreBtn, 6)
 
 UI.menuBar = Instance.new("Frame")
@@ -375,7 +416,7 @@ local function tabBtn(txt, w, xs, xo)
 	local b = Instance.new("TextButton"); b.Size = UDim2.new(w, -2, 1, -4); b.Position = UDim2.new(xs, xo, 0, 2)
 	b.TextColor3 = Color3.fromRGB(255, 255, 255); b.Text = txt; b.Font = Enum.Font.SourceSansBold; b.TextSize = C.txtSz; b.ZIndex = 12; b.Parent = UI.menuBar; corner(b, 3); return b
 end
-UI.hijauBtn = tabBtn("hijau", 0.34, 0, 2); UI.tengahBtn = tabBtn("tengah", 0.33, 0.34, 1); UI.hutanBtn = tabBtn("dungeon hutan", 0.33, 0.67, 1)
+UI.hijauBtn = tabBtn("Hijau", 0.31, 0, 2); UI.tengahBtn = tabBtn("Tengah", 0.30, 0.31, 1); UI.hutanBtn = tabBtn("Dungeon Hutan", 0.39, 0.61, 1)
 
 local topY = C.titleH + C.tabH + 5
 UI.mainContent = Instance.new("ScrollingFrame")
@@ -426,20 +467,20 @@ F.syncMenuH = function()
 	UI.mainContent.CanvasSize = UDim2.new(0, 0, 0, tot + 2)
 end
 
-local bFarm = makeCard("AUTO FARM & ATAS", 72, 1, Color3.fromRGB(140, 215, 165), false)
+local bFarm = makeCard("Auto Farm & Atas", 72, 1, Color3.fromRGB(140, 215, 165), false)
 local r2 = C.btnH + 3
-UI.toggleBtn = Instance.new("TextButton"); UI.toggleBtn.Size = UDim2.new(1, 0, 0, C.btnH); UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(175, 45, 45); UI.toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.toggleBtn.Text = "FARM: OFF"; UI.toggleBtn.Font = Enum.Font.SourceSansBold; UI.toggleBtn.TextSize = C.txtSz; UI.toggleBtn.ZIndex = 14; UI.toggleBtn.Parent = bFarm; corner(UI.toggleBtn, 4)
+UI.toggleBtn = Instance.new("TextButton"); UI.toggleBtn.Size = UDim2.new(1, 0, 0, C.btnH); UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(175, 45, 45); UI.toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.toggleBtn.Text = "Farm: OFF"; UI.toggleBtn.Font = Enum.Font.SourceSansBold; UI.toggleBtn.TextSize = C.txtSz; UI.toggleBtn.ZIndex = 14; UI.toggleBtn.Parent = bFarm; corner(UI.toggleBtn, 4)
 UI.hMinus = Instance.new("TextButton"); UI.hMinus.Size = UDim2.new(0.22, -2, 0, C.btnH); UI.hMinus.Position = UDim2.new(0, 0, 0, r2); UI.hMinus.BackgroundColor3 = Color3.fromRGB(72, 76, 98); UI.hMinus.TextColor3 = Color3.fromRGB(255, 255, 255); UI.hMinus.Text = "-"; UI.hMinus.Font = Enum.Font.SourceSansBold; UI.hMinus.TextSize = C.txtSz + 1; UI.hMinus.ZIndex = 14; UI.hMinus.Parent = bFarm; corner(UI.hMinus, 3)
-UI.hLabel = Instance.new("TextLabel"); UI.hLabel.Size = UDim2.new(0.56, -2, 0, C.btnH); UI.hLabel.Position = UDim2.new(0.22, 1, 0, r2); UI.hLabel.BackgroundColor3 = Color3.fromRGB(46, 48, 64); UI.hLabel.TextColor3 = Color3.fromRGB(255, 255, 255); UI.hLabel.Text = "ATAS: 9"; UI.hLabel.Font = Enum.Font.SourceSansBold; UI.hLabel.TextSize = C.txtSz; UI.hLabel.ZIndex = 14; UI.hLabel.Parent = bFarm; corner(UI.hLabel, 3)
+UI.hLabel = Instance.new("TextLabel"); UI.hLabel.Size = UDim2.new(0.56, -2, 0, C.btnH); UI.hLabel.Position = UDim2.new(0.22, 1, 0, r2); UI.hLabel.BackgroundColor3 = Color3.fromRGB(46, 48, 64); UI.hLabel.TextColor3 = Color3.fromRGB(255, 255, 255); UI.hLabel.Text = "Atas: 9"; UI.hLabel.Font = Enum.Font.SourceSansBold; UI.hLabel.TextSize = C.txtSz; UI.hLabel.ZIndex = 14; UI.hLabel.Parent = bFarm; corner(UI.hLabel, 3)
 UI.hPlus = Instance.new("TextButton"); UI.hPlus.Size = UDim2.new(0.22, -2, 0, C.btnH); UI.hPlus.Position = UDim2.new(0.78, 2, 0, r2); UI.hPlus.BackgroundColor3 = Color3.fromRGB(72, 76, 98); UI.hPlus.TextColor3 = Color3.fromRGB(255, 255, 255); UI.hPlus.Text = "+"; UI.hPlus.Font = Enum.Font.SourceSansBold; UI.hPlus.TextSize = C.txtSz + 1; UI.hPlus.ZIndex = 14; UI.hPlus.Parent = bFarm; corner(UI.hPlus, 3)
 
-local bSima = makeCard("TELE ARENA SIMA", 44, 2, Color3.fromRGB(255, 175, 115), true)
-UI.teleSimaBtn = Instance.new("TextButton"); UI.teleSimaBtn.Size = UDim2.new(1, 0, 0, C.btnH); UI.teleSimaBtn.BackgroundColor3 = Color3.fromRGB(185, 92, 42); UI.teleSimaBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.teleSimaBtn.Text = "TP KE ARENA SIMA"; UI.teleSimaBtn.Font = Enum.Font.SourceSansBold; UI.teleSimaBtn.TextSize = C.txtSz; UI.teleSimaBtn.ZIndex = 14; UI.teleSimaBtn.Parent = bSima; corner(UI.teleSimaBtn, 4)
+local bSima = makeCard("Tele Arena Sima", 44, 2, Color3.fromRGB(255, 175, 115), true)
+UI.teleSimaBtn = Instance.new("TextButton"); UI.teleSimaBtn.Size = UDim2.new(1, 0, 0, C.btnH); UI.teleSimaBtn.BackgroundColor3 = Color3.fromRGB(185, 92, 42); UI.teleSimaBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.teleSimaBtn.Text = "TP ke Arena Sima"; UI.teleSimaBtn.Font = Enum.Font.SourceSansBold; UI.teleSimaBtn.TextSize = C.txtSz; UI.teleSimaBtn.ZIndex = 14; UI.teleSimaBtn.Parent = bSima; corner(UI.teleSimaBtn, 4)
 
-local bFps = makeCard("FPS BOOST", 44, 3, Color3.fromRGB(130, 200, 255), false)
-UI.fpsBtn = Instance.new("TextButton"); UI.fpsBtn.Size = UDim2.new(1, 0, 0, C.btnH); UI.fpsBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 86); UI.fpsBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.fpsBtn.Text = "FPS BOOST: OFF"; UI.fpsBtn.Font = Enum.Font.SourceSansBold; UI.fpsBtn.TextSize = C.txtSz; UI.fpsBtn.ZIndex = 14; UI.fpsBtn.Parent = bFps; corner(UI.fpsBtn, 4)
+local bFps = makeCard("FPS Boost", 44, 3, Color3.fromRGB(130, 200, 255), false)
+UI.fpsBtn = Instance.new("TextButton"); UI.fpsBtn.Size = UDim2.new(1, 0, 0, C.btnH); UI.fpsBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 86); UI.fpsBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.fpsBtn.Text = "FPS Boost: OFF"; UI.fpsBtn.Font = Enum.Font.SourceSansBold; UI.fpsBtn.TextSize = C.txtSz; UI.fpsBtn.ZIndex = 14; UI.fpsBtn.Parent = bFps; corner(UI.fpsBtn, 4)
 
-local bCfg = makeCard("CONFIG", 116, 4, Color3.fromRGB(130, 220, 175), false)
+local bCfg = makeCard("Config", 116, 4, Color3.fromRGB(130, 220, 175), false)
 UI.cfgBox = Instance.new("TextBox"); UI.cfgBox.Size = UDim2.new(1, 0, 0, 18); UI.cfgBox.BackgroundColor3 = Color3.fromRGB(42, 42, 56); UI.cfgBox.TextColor3 = Color3.fromRGB(255, 255, 255); UI.cfgBox.Text = "Default"; UI.cfgBox.ClearTextOnFocus = false; UI.cfgBox.Font = Enum.Font.SourceSans; UI.cfgBox.TextSize = C.txtSz; UI.cfgBox.ZIndex = 14; UI.cfgBox.Parent = bCfg; corner(UI.cfgBox, 3)
 
 local function cfgBtn(txt, w, xs, xo, col)
@@ -452,18 +493,18 @@ UI.delCfg = cfgBtn("Del", 0.33, 0.67, 2, Color3.fromRGB(170, 48, 48))
 UI.cfgScroll = Instance.new("ScrollingFrame"); UI.cfgScroll.Size = UDim2.new(1, 0, 1, -41); UI.cfgScroll.Position = UDim2.new(0, 0, 0, 41); UI.cfgScroll.BackgroundColor3 = Color3.fromRGB(22, 22, 30); UI.cfgScroll.BorderSizePixel = 0; UI.cfgScroll.ScrollBarThickness = 2; UI.cfgScroll.ZIndex = 14; UI.cfgScroll.Parent = bCfg; corner(UI.cfgScroll, 3)
 local cfgLay = Instance.new("UIListLayout"); cfgLay.Padding = UDim.new(0, 2); cfgLay.SortOrder = Enum.SortOrder.LayoutOrder; cfgLay.Parent = UI.cfgScroll
 
-local bStat = makeCard("STATUS", 128, 5, Color3.fromRGB(235, 195, 120), false)
+local bStat = makeCard("Status", 128, 5, Color3.fromRGB(235, 195, 120), false)
 UI.infoLbl = Instance.new("TextLabel"); UI.infoLbl.Size = UDim2.new(1, 0, 0, 84); UI.infoLbl.BackgroundTransparency = 1; UI.infoLbl.TextColor3 = Color3.fromRGB(235, 235, 240); UI.infoLbl.TextXAlignment = Enum.TextXAlignment.Left; UI.infoLbl.TextYAlignment = Enum.TextYAlignment.Top; UI.infoLbl.TextWrapped = true; UI.infoLbl.Font = Enum.Font.SourceSans; UI.infoLbl.TextSize = C.txtSz; UI.infoLbl.ZIndex = 14; UI.infoLbl.Parent = bStat
 UI.histBtn = Instance.new("TextButton"); UI.histBtn.Size = UDim2.new(1, 0, 0, 18); UI.histBtn.Position = UDim2.new(0, 0, 0, 86); UI.histBtn.BackgroundColor3 = Color3.fromRGB(68, 92, 148); UI.histBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.histBtn.Text = "History (0)"; UI.histBtn.Font = Enum.Font.SourceSansBold; UI.histBtn.TextSize = C.txtSz; UI.histBtn.ZIndex = 14; UI.histBtn.Parent = bStat; corner(UI.histBtn, 3)
 
 UI.miniFrame = Instance.new("Frame"); UI.miniFrame.Size = UDim2.fromOffset(C.panelW, 126); UI.miniFrame.Position = UDim2.fromOffset(10, 32); UI.miniFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 32); UI.miniFrame.BorderSizePixel = 0; UI.miniFrame.Visible = false; UI.miniFrame.ZIndex = 20; UI.miniFrame.Parent = UI.gui; corner(UI.miniFrame, 6)
 local mBar = Instance.new("Frame"); mBar.Size = UDim2.new(1, 0, 0, C.titleH); mBar.BackgroundColor3 = Color3.fromRGB(62, 54, 36); mBar.BorderSizePixel = 0; mBar.ZIndex = 21; mBar.Parent = UI.miniFrame; corner(mBar, 6)
-local mTit = Instance.new("TextLabel"); mTit.Size = UDim2.new(1, -12, 1, 0); mTit.Position = UDim2.new(0, 6, 0, 0); mTit.BackgroundTransparency = 1; mTit.TextColor3 = Color3.fromRGB(245, 210, 135); mTit.Text = "STATUS"; mTit.TextXAlignment = Enum.TextXAlignment.Left; mTit.Font = Enum.Font.SourceSansBold; mTit.TextSize = C.txtSz; mTit.ZIndex = 22; mTit.Parent = mBar
+local mTit = Instance.new("TextLabel"); mTit.Size = UDim2.new(1, -12, 1, 0); mTit.Position = UDim2.new(0, 6, 0, 0); mTit.BackgroundTransparency = 1; mTit.TextColor3 = Color3.fromRGB(245, 210, 135); mTit.Text = "Status"; mTit.TextXAlignment = Enum.TextXAlignment.Left; mTit.Font = Enum.Font.SourceSansBold; mTit.TextSize = C.txtSz; mTit.ZIndex = 22; mTit.Parent = mBar
 UI.miniLbl = Instance.new("TextLabel"); UI.miniLbl.Size = UDim2.new(1, -10, 1, -(C.titleH + 4)); UI.miniLbl.Position = UDim2.new(0, 5, 0, C.titleH + 2); UI.miniLbl.BackgroundTransparency = 1; UI.miniLbl.TextColor3 = Color3.fromRGB(235, 235, 240); UI.miniLbl.TextXAlignment = Enum.TextXAlignment.Left; UI.miniLbl.TextYAlignment = Enum.TextYAlignment.Top; UI.miniLbl.TextWrapped = true; UI.miniLbl.Font = Enum.Font.SourceSans; UI.miniLbl.TextSize = C.txtSz; UI.miniLbl.ZIndex = 22; UI.miniLbl.Parent = UI.miniFrame
 
 UI.histFrame = Instance.new("Frame"); UI.histFrame.Size = UDim2.fromOffset(C.panelW, 200); UI.histFrame.Position = UDim2.fromOffset(228, 32); UI.histFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 32); UI.histFrame.BorderSizePixel = 0; UI.histFrame.Visible = false; UI.histFrame.ZIndex = 20; UI.histFrame.Parent = UI.gui; corner(UI.histFrame, 6)
 local hBar = Instance.new("Frame"); hBar.Size = UDim2.new(1, 0, 0, C.titleH); hBar.BackgroundColor3 = Color3.fromRGB(48, 56, 82); hBar.BorderSizePixel = 0; hBar.ZIndex = 21; hBar.Parent = UI.histFrame; corner(hBar, 6)
-local hTit = Instance.new("TextLabel"); hTit.Size = UDim2.new(1, -24, 1, 0); hTit.Position = UDim2.new(0, 6, 0, 0); hTit.BackgroundTransparency = 1; hTit.TextColor3 = Color3.fromRGB(255, 255, 255); hTit.Text = "HISTORY HADIAH"; hTit.TextXAlignment = Enum.TextXAlignment.Left; hTit.Font = Enum.Font.SourceSansBold; hTit.TextSize = C.txtSz; hTit.ZIndex = 22; hTit.Parent = hBar
+local hTit = Instance.new("TextLabel"); hTit.Size = UDim2.new(1, -24, 1, 0); hTit.Position = UDim2.new(0, 6, 0, 0); hTit.BackgroundTransparency = 1; hTit.TextColor3 = Color3.fromRGB(255, 255, 255); hTit.Text = "History Hadiah"; hTit.TextXAlignment = Enum.TextXAlignment.Left; hTit.Font = Enum.Font.SourceSansBold; hTit.TextSize = C.txtSz; hTit.ZIndex = 22; hTit.Parent = hBar
 UI.histClose = Instance.new("TextButton"); UI.histClose.Size = UDim2.fromOffset(16, C.titleH - 4); UI.histClose.Position = UDim2.new(1, -18, 0, 2); UI.histClose.BackgroundColor3 = Color3.fromRGB(170, 50, 50); UI.histClose.TextColor3 = Color3.fromRGB(255, 255, 255); UI.histClose.Text = "X"; UI.histClose.Font = Enum.Font.SourceSansBold; UI.histClose.TextSize = C.txtSz; UI.histClose.ZIndex = 22; UI.histClose.Parent = hBar; corner(UI.histClose, 3)
 UI.histScroll = Instance.new("ScrollingFrame"); UI.histScroll.Size = UDim2.new(1, -8, 1, -(C.titleH + 8)); UI.histScroll.Position = UDim2.new(0, 4, 0, C.titleH + 4); UI.histScroll.BackgroundColor3 = Color3.fromRGB(30, 30, 40); UI.histScroll.BorderSizePixel = 0; UI.histScroll.ScrollBarThickness = 3; UI.histScroll.ZIndex = 21; UI.histScroll.Parent = UI.histFrame; corner(UI.histScroll, 4); pad(UI.histScroll, 4, 4)
 local hLay = Instance.new("UIListLayout"); hLay.Padding = UDim.new(0, 3); hLay.SortOrder = Enum.SortOrder.LayoutOrder; hLay.Parent = UI.histScroll
@@ -471,16 +512,17 @@ local hLay = Instance.new("UIListLayout"); hLay.Padding = UDim.new(0, 3); hLay.S
 F.syncMenuH(); centerMain()
 
 local function syncTabs()
-	local g, h = (S.mode == "dungeon hijau"), (S.mode == "dungeon hutan")
+	S.mode = normMode(S.mode)
+	local g, h = isModeHijau(), isModeHutan()
 	UI.hijauBtn.BackgroundColor3 = g and Color3.fromRGB(45, 145, 85) or Color3.fromRGB(52, 56, 76)
 	UI.tengahBtn.BackgroundColor3 = (not g and not h) and Color3.fromRGB(55, 110, 185) or Color3.fromRGB(52, 56, 76)
 	UI.hutanBtn.BackgroundColor3 = h and Color3.fromRGB(45, 130, 75) or Color3.fromRGB(52, 56, 76)
 end
 
-local function syncH() if UI.hLabel and UI.hLabel.Parent then UI.hLabel.Text = "ATAS: " .. tostring(C.h) end end
+local function syncH() if UI.hLabel and UI.hLabel.Parent then UI.hLabel.Text = "Atas: " .. tostring(C.h) end end
 local function syncFpsBtn()
 	if UI.fpsBtn and UI.fpsBtn.Parent then
-		UI.fpsBtn.Text = S.fpsEnabled and "FPS BOOST: ON" or "FPS BOOST: OFF"
+		UI.fpsBtn.Text = S.fpsEnabled and "FPS Boost: ON" or "FPS Boost: OFF"
 		UI.fpsBtn.BackgroundColor3 = S.fpsEnabled and Color3.fromRGB(35, 155, 105) or Color3.fromRGB(55, 62, 86)
 	end
 end
@@ -494,7 +536,7 @@ end
 F.renderStatus = function()
 	if S.closed then return end
 	tickDur()
-	local txt = string.format("Menu: %s\nPlayer: %s\nPVP: %s\nHadiah: %s\n%s\nDurasi: %s", S.mode, getPlayerCount(), tostring(S.pvpStatus or "UNKNOWN"), tostring(S.lastRewardText or "-"), S.statusLine, fmtHMS(S.elapsed))
+	local txt = string.format("Menu: %s\nPlayer: %s\nPVP: %s\nHadiah: %s\n%s\nDurasi: %s", normMode(S.mode), getPlayerCount(), tostring(S.pvpStatus or "UNKNOWN"), tostring(S.lastRewardText or "-"), S.statusLine, fmtHMS(S.elapsed))
 	if UI.infoLbl and UI.infoLbl.Parent then UI.infoLbl.Text = txt end
 	if UI.miniLbl and UI.miniLbl.Parent then UI.miniLbl.Text = txt end
 end
@@ -521,26 +563,6 @@ end
 local function saveWpProg()
 	local idx = math.clamp(S.srigala.resumeIndex or S.wp.index or S.wp.lastVisited or S.wp.savedIndex or 1, 1, #C.waypoints)
 	S.wp.savedIndex = idx; S.wp.lastVisited = idx; S.wp.clearedAt = nil
-end
-
-local function resetRewardLock() S.chestClaimed = false; S.pendingReward = nil; S.pendingRewardObj = nil; S.pendingRewardToken += 1 end
-local function clearRespawnHold() S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
-
-local function beginRespawnEquipHold(reason, delaySec)
-	if S.closed or not S.running then return end
-	S.respawnWaitUntil = os.clock() + math.max(0.5, tonumber(delaySec) or C.respawnEquipDelay or 2.0)
-	S.respawnWaitReason = tostring(reason or "Menunggu respawn & equip weapon")
-	S.activeModel = nil; S.activePart = nil; S.batch.locked = false; S.batch.currentModel = nil; table.clear(S.batch.queue)
-	local _, hrp = getChar()
-	if hrp and hrp.Parent then hrp.Anchored = false end
-end
-
-local function getRespawnWaitLeft()
-	if S.closed or not S.running then clearRespawnHold(); return 0, "" end
-	local left = (S.respawnWaitUntil or 0) - os.clock()
-	if left > 0 then return left, S.respawnWaitReason end
-	if S.respawnWaitUntil > 0 then S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
-	return 0, ""
 end
 
 local function resetOnSpawn()
@@ -785,12 +807,12 @@ F.applyFps = function(en)
 end
 
 local function packCfg()
-	return { menuMode = S.mode, heightOffset = C.dynH and C.savedH or C.h, slot1WeaponName = S.lockedSlot1 or C.slot1Weapon, kerisX = C.kerisPos.X, kerisY = C.kerisPos.Y, ultX = C.ultPos.X, ultY = C.ultPos.Y, autoUltEnabled = C.autoUlt, ultCooldown = C.ultCd, ultKeyName = C.ultKey.Name, autoDodgeEnabled = C.autoDodge, dodgeKeyName = C.dodgeKey.Name, expandHitboxEnabled = C.expandHb, hitboxExpandX = C.hbSize.X, hitboxExpandY = C.hbSize.Y, hitboxExpandZ = C.hbSize.Z, fpsBoostEnabled = S.fpsEnabled }
+	return { menuMode = normMode(S.mode), heightOffset = C.dynH and C.savedH or C.h, slot1WeaponName = S.lockedSlot1 or C.slot1Weapon, kerisX = C.kerisPos.X, kerisY = C.kerisPos.Y, ultX = C.ultPos.X, ultY = C.ultPos.Y, autoUltEnabled = C.autoUlt, ultCooldown = C.ultCd, ultKeyName = C.ultKey.Name, autoDodgeEnabled = C.autoDodge, dodgeKeyName = C.dodgeKey.Name, expandHitboxEnabled = C.expandHb, hitboxExpandX = C.hbSize.X, hitboxExpandY = C.hbSize.Y, hitboxExpandZ = C.hbSize.Z, fpsBoostEnabled = S.fpsEnabled }
 end
 
 local function applyCfg(d)
 	if type(d) ~= "table" then return end
-	if d.menuMode == "dungeon hijau" or d.menuMode == "tengah" or d.menuMode == "dungeon hutan" then S.mode = d.menuMode; syncTabs() end
+	if type(d.menuMode) == "string" and d.menuMode ~= "" then S.mode = normMode(d.menuMode); syncTabs() end
 	C.savedH = (type(d.heightOffset) == "number") and math.clamp(d.heightOffset, 1, 24) or C.defaultH; C.dynH = false; C.h = C.savedH; syncH()
 	if type(d.slot1WeaponName) == "string" then C.slot1Weapon = d.slot1WeaponName; if d.slot1WeaponName ~= "" then S.lockedSlot1 = d.slot1WeaponName end end
 	if type(d.kerisX) == "number" and type(d.kerisY) == "number" then C.kerisPos = Vector2.new(d.kerisX, d.kerisY) end
@@ -858,7 +880,7 @@ local function handleSpawn(hrp, hum)
 	S.wp.lastSpawnResume = now
 	local wasDurga = S.holdUntilSpawn or S.durgaDefeated
 	resetOnSpawn(); S.spawnResetDone = true
-	if S.mode == "dungeon hijau" then
+	if isModeHijau() then
 		local idx = math.clamp(S.wp.savedIndex or S.wp.lastVisited or S.wp.index or 1, 1, #C.waypoints)
 		S.wp.index = idx; S.wp.savedIndex = idx; S.wp.lastVisited = idx; S.wp.clearedAt = nil
 		local pos = C.waypoints[idx]
@@ -1010,7 +1032,7 @@ end
 local function tryDodge(hrp, hum)
 	if S.closed or not C.autoDodge or not hrp or not hum or hum.Health <= 0 then return false end
 	local now = os.clock()
-	if S.mode == "tengah" and (now - S.kumbaWatch.lastDodge) >= C.kumbaDodgeCd then
+	if not isModeHijau() and not isModeHutan() and (now - S.kumbaWatch.lastDodge) >= C.kumbaDodgeCd then
 		local km, kh, kr = getActiveKumbakarna()
 		if km and kh and kr and (kr.Position - hrp.Position).Magnitude <= (C.kumbaDodgeRange + 10) then
 			local hp, drop = hum.Health, (S.lastHealth ~= nil and hum.Health < S.lastHealth); S.lastHealth = hp
@@ -1031,7 +1053,7 @@ local function tryDodge(hrp, hum)
 end
 
 local function tryUlt()
-	if (S.mode ~= "tengah" and S.mode ~= "dungeon hutan") or S.closed or not C.autoUlt or (os.clock() - S.lastUlt) < C.ultCd then return false end
+	if (isModeHijau()) or S.closed or not C.autoUlt or (os.clock() - S.lastUlt) < C.ultCd then return false end
 	S.lastUlt = os.clock(); local fired = pressKey(C.ultKey or Enum.KeyCode.R); tapPos(C.ultPos, true)
 	if not (S.cachedUltRemote and S.cachedUltRemote.Parent) then
 		S.cachedUltRemote = nil
@@ -1097,7 +1119,7 @@ local function getEnemies(force)
 	local list = {}
 	for m, h in pairs(M.trackedHum) do
 		if not m or not m.Parent or not h or not h.Parent or h.Health <= 0 or m == player.Character or isExcluded(m, h) then M.trackedHum[m] = nil
-		elseif S.mode ~= "dungeon hutan" or isHutanTarget(m) then
+		elseif not isModeHutan() or isHutanTarget(m) then
 			local rt = targetRoot(m)
 			if rt then
 				local nl, dg = m.Name:lower(), isDurga(m)
@@ -1111,25 +1133,18 @@ local function getEnemies(force)
 end
 
 local function findSrigala()
-	if S.mode == "dungeon hutan" then return nil, nil end
+	if isModeHutan() then return nil, nil end
 	local mf = Workspace:FindFirstChild("Musuh")
 	if mf then for _, ch in ipairs(mf:GetChildren()) do if isSrigala(ch) then local h = ch:FindFirstChildOfClass("Humanoid") or ch:FindFirstChildWhichIsA("Humanoid", true); if h and h.Health > 0 then return ch, h end end end end
 	for _, e in ipairs(getEnemies(false)) do if e.model and e.model.Parent and isSrigala(e.model) and e.hum and e.hum.Health > 0 then return e.model, e.hum end end
 	return nil, nil
 end
 
-local function tpPos(hrp, pos)
-	if S.closed or not hrp or not hrp.Parent or typeof(pos) ~= "Vector3" or getRespawnWaitLeft() > 0 then return end
-	hrp.Anchored = false; hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
-	hrp.CFrame = CFrame.lookAt(pos + Vector3.new(0, tonumber(C.h) or 9, 0), pos)
-	hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
-end
-
 local function teleToArenaSima()
 	if S.closed then return end
 	local _, hrp, hum = getChar()
 	if not hrp or not hum or hum.Health <= 0 then setStatus("Gagal TP Sima: Karakter belum siap."); return end
-	if S.running then S.running = false; clearRespawnHold(); saveWpProg(); tickDur(); if UI.toggleBtn and UI.toggleBtn.Parent then UI.toggleBtn.Text = "FARM: OFF"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(175, 45, 45) end end
+	if S.running then S.running = false; clearRespawnHold(); saveWpProg(); tickDur(); if UI.toggleBtn and UI.toggleBtn.Parent then UI.toggleBtn.Text = "Farm: OFF"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(175, 45, 45) end end
 	S.activeModel = nil; S.activePart = nil; clearHb()
 	local target, sima = C.simaPos, Workspace:FindFirstChild("ArenaSima")
 	if sima then
@@ -1171,7 +1186,7 @@ local function stepWp(hrp, tool, dodged)
 		local sr = targetRoot(sm)
 		if sr and sr.Parent then
 			S.activeModel = sm; S.activePart = sr; updHeight(sm); expandHb(sm); tpPos(hrp, sr.Position)
-			setStatus(string.format("[STOP NEXT WP | Srigala Kresna] Titik %d/%d (%.0fm)\nTool: %s | Atas: %d%s", S.srigala.resumeIndex, tot, (hrp.Position - sr.Position).Magnitude, tool and tool.Name or "None", C.h, dodged and " | DODGE" or ""))
+			setStatus(string.format("[Stop Next WP | Srigala Kresna] Titik %d/%d (%.0fm)\nTool: %s | Atas: %d%s", S.srigala.resumeIndex, tot, (hrp.Position - sr.Position).Magnitude, tool and tool.Name or "None", C.h, dodged and " | DODGE" or ""))
 			triggerAttack(tool)
 		end
 		return
@@ -1240,7 +1255,7 @@ local function pruneBatch(pos)
 end
 
 local function hasHigherHutanSalya(pos)
-	if S.mode ~= "dungeon hutan" or not C.prioPrabuSalya then return false end
+	if not isModeHutan() or not C.prioPrabuSalya then return false end
 	for _, e in ipairs(getEnemies(true)) do if e.isPrabuSalya and validBatch(e, pos) and e.model ~= S.batch.currentModel then return true end end
 	return false
 end
@@ -1256,7 +1271,7 @@ local function farmStep(char, hrp, hum)
 	if handleSpawn(hrp, hum) then return end
 	if S.lastHealth == nil then S.lastHealth = hum.Health end
 	local dodged, tool = tryDodge(hrp, hum), equipSlot1(char, hum)
-	if S.mode == "dungeon hijau" then stepWp(hrp, tool, dodged); return end
+	if isModeHijau() then stepWp(hrp, tool, dodged); return end
 	local pos = hrp.Position; pruneBatch(pos); if hasHigherHutanSalya(pos) then resetBatch() end
 	if not S.batch.locked and #S.batch.queue == 0 then
 		local cand = {}
@@ -1265,7 +1280,7 @@ local function farmStep(char, hrp, hum)
 		end
 		table.sort(cand, function(a, b)
 			if a.isDurga ~= b.isDurga then return a.isDurga end
-			if S.mode == "dungeon hutan" and C.prioPrabuSalya and a.isPrabuSalya ~= b.isPrabuSalya then return a.isPrabuSalya end
+			if isModeHutan() and C.prioPrabuSalya and a.isPrabuSalya ~= b.isPrabuSalya then return a.isPrabuSalya end
 			if C.prioKumbakarna and a.isKumbakarna ~= b.isKumbakarna then return a.isKumbakarna end
 			if C.prioIndrajit and a.isIndrajit ~= b.isIndrajit then return a.isIndrajit end
 			if C.prioSrigala and a.isSrigala ~= b.isSrigala then return a.isSrigala end
@@ -1278,12 +1293,12 @@ local function farmStep(char, hrp, hum)
 		S.batch.currentModel = ch.model; S.activeModel = ch.model; S.activePart = ch.root
 		if isKumbakarnaBoss(ch.model) then hookKumbakarnaWatch(ch.model) end
 		updHeight(ch.model); expandHb(ch.model); tpPos(hrp, ch.root.Position); local uf = tryUlt()
-		local tagSalya = (S.mode == "dungeon hutan" and ch.isPrabuSalya) and (ch.isButoPrabuSalya and " [BUTO PRABU SALYA]" or " [PRABU SALYA]") or ""
-		setStatus(string.format("[SCAN STOP | Sisa:%d]%s %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, tagSalya, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
+		local tagSalya = (isModeHutan() and ch.isPrabuSalya) and (ch.isButoPrabuSalya and " [Buto Prabu Salya]" or " [Prabu Salya]") or ""
+		setStatus(string.format("[Scan Stop | Sisa:%d]%s %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, tagSalya, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
 		triggerAttack(tool)
 	else
 		pruneBatch(pos); S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); tryUlt()
-		setStatus(string.format("%s%s", (S.mode == "dungeon hutan") and "Cari Prabu Salya / Buto Prabu Salya / Hutan" or "Cari Kumbakarna/Indrajit (Tengah)", dodged and " | DODGE" or ""))
+		setStatus(string.format("%s%s", isModeHutan() and "Cari Prabu Salya / Buto Prabu Salya / Hutan" or "Cari Kumbakarna/Indrajit (Tengah)", dodged and " | DODGE" or ""))
 	end
 end
 
@@ -1306,18 +1321,19 @@ local function hookChar(nc)
 end
 
 local function switchMode(nm)
-	if S.closed or S.mode == nm then return end
-	S.mode = nm; S.wp.clearedAt = nil; S.lastEnemyCache = 0; resetBatch(); syncTabs()
+	local targetMode = normMode(nm)
+	if S.closed or normMode(S.mode) == targetMode then return end
+	S.mode = targetMode; S.wp.clearedAt = nil; S.lastEnemyCache = 0; resetBatch(); syncTabs()
 	local ch, hrp, hum = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	if ch and hum then equipSlot1(ch, hum) end
 	if nearSpawn(hrp) or S.pvpStatus ~= "ON" then resetOnSpawn() end
-	setStatus(S.running and ("Pindah ke menu: " .. nm) or "Status: Idle")
+	setStatus(S.running and ("Pindah ke menu: " .. targetMode) or "Status: Idle")
 end
 
-onClick(UI.hijauBtn, function() switchMode("dungeon hijau") end)
-onClick(UI.tengahBtn, function() switchMode("tengah") end)
-onClick(UI.hutanBtn, function() switchMode("dungeon hutan") end)
+onClick(UI.hijauBtn, function() switchMode("Dungeon Hijau") end)
+onClick(UI.tengahBtn, function() switchMode("Tengah") end)
+onClick(UI.hutanBtn, function() switchMode("Dungeon Hutan") end)
 onClick(UI.teleSimaBtn, function() teleToArenaSima() end)
 
 onClick(UI.miniBtn, function()
@@ -1375,7 +1391,7 @@ onClick(UI.toggleBtn, function()
 		resetBatch(); resetRuntime(); setFarmCollide(player.Character, true); scanEnemies()
 		local chInit, _, humInit = getChar()
 		if chInit and humInit then equipSlot1(chInit, humInit) end
-		UI.toggleBtn.Text = "FARM: ON"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 160, 75); F.renderStatus()
+		UI.toggleBtn.Text = "Farm: ON"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 160, 75); F.renderStatus()
 		task.spawn(function()
 			while S.running and not S.closed do
 				local ok, err = pcall(function()
@@ -1391,7 +1407,7 @@ onClick(UI.toggleBtn, function()
 			clearRespawnHold(); resetBatch(); tickDur(); clearActive(); setStatus("Status: Idle")
 		end)
 	else
-		clearRespawnHold(); saveWpProg(); resetBatch(); tickDur(); UI.toggleBtn.Text = "FARM: OFF"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(175, 45, 45); clearActive(); setStatus(string.format("Status: Idle (Save Titik %d/%d)", S.wp.savedIndex, #C.waypoints))
+		clearRespawnHold(); saveWpProg(); resetBatch(); tickDur(); UI.toggleBtn.Text = "Farm: OFF"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(175, 45, 45); clearActive(); setStatus(string.format("Status: Idle (Save Titik %d/%d)", S.wp.savedIndex, #C.waypoints))
 	end
 end)
 
@@ -1428,13 +1444,13 @@ table.insert(M.conn, Workspace.DescendantAdded:Connect(function(d)
 		local m = (d.Parent and d.Parent:IsA("Model")) and d.Parent or findEnemyAnc(d)
 		if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
 			M.trackedHum[m] = d; if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
-			if S.mode == "dungeon hutan" and C.prioPrabuSalya and isPrabuSalya(m) then S.lastEnemyCache = 0; resetBatch() end
+			if isModeHutan() and C.prioPrabuSalya and isPrabuSalya(m) then S.lastEnemyCache = 0; resetBatch() end
 		end
 	elseif d:IsA("Model") and not Players:GetPlayerFromCharacter(d) then
 		local h = d:FindFirstChildOfClass("Humanoid") or d:FindFirstChildWhichIsA("Humanoid", true)
 		if h and h.Health > 0 and not isExcluded(d, h) then
 			M.trackedHum[d] = h; if isKumbakarnaBoss(d) then hookKumbakarnaWatch(d) end
-			if S.mode == "dungeon hutan" and C.prioPrabuSalya and isPrabuSalya(d) then S.lastEnemyCache = 0; resetBatch() end
+			if isModeHutan() and C.prioPrabuSalya and isPrabuSalya(d) then S.lastEnemyCache = 0; resetBatch() end
 		end
 	end
 end))
@@ -1454,11 +1470,11 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	if (now - S.lastHbDodge) >= 0.25 then S.lastHbDodge = now; tryDodge(hrp, hum) end
 	if S.activeModel and S.activeModel.Parent and S.activePart and S.activePart.Parent then
 		local ah = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
-		if ah and ah.Health > 0 and (S.mode ~= "dungeon hutan" or isHutanTarget(S.activeModel)) then updHeight(S.activeModel); tpPos(hrp, S.activePart.Position)
+		if ah and ah.Health > 0 and (not isModeHutan() or isHutanTarget(S.activeModel)) then updHeight(S.activeModel); tpPos(hrp, S.activePart.Position)
 		else
 			local remGui = getRemEnemiesGui()
 			if not S.spawnResetDone and isDurgaDefeatedCtx(hrp, S.activeModel, remGui) then activateDurgaHold(hrp, "Bathari Durga kalah -> Hold TP waypoint sampai kembali ke spawn...")
-			elseif S.mode == "dungeon hijau" and S.wp.armedLast then startTpDelay(C.tpDelayDur, "Musuh terakhir (1) kalah") end
+			elseif isModeHijau() and S.wp.armedLast then startTpDelay(C.tpDelayDur, "Musuh terakhir (1) kalah") end
 			S.activeModel = nil; S.activePart = nil; S.lastEnemyCache = 0; updHeight(nil)
 		end
 	else S.activeModel = nil; S.activePart = nil; updHeight(nil); hrp.Anchored = false end
@@ -1466,7 +1482,7 @@ end))
 
 task.spawn(scanEnemies)
 xpcall(function()
-	syncTabs(); loadCfgs(); S.mode = "tengah"; syncTabs(); F.refreshCfgs()
+	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
 	print("[BUTO] FULL Mobile 960x540 aktif (<=200 local, Clean + Fix Equip + Reward)")
