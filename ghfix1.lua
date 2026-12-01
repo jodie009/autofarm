@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip FULL Mobile 960x540 (<=200 local, Clean + Fix Equip + Reward + Fix FlickHit)...") end)
+pcall(function() print("[BUTO] Memulai skrip FULL Mobile 960x540 (<=200 local, Clean + Fix Equip + Reward)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -19,12 +19,12 @@ local C = {
 	spawnPos = Vector3.new(0.0, 204.5, 0.0), simaPos = Vector3.new(0.0, 400.0, 4200.0),
 	spawnRadius = 45, wpScanRadius = 300, wpArriveDist = 22, wpClearDelay = 2.5,
 	tpDelayDur = 11.5, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
-	defaultH = 9, savedH = 9, h = 9, hitH = 6.5, flickDur = 0.14, flickCd = 0.22,
-	bogadentaH = 2, penyihirH = 8, indrajitH = 7, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
+	defaultH = 9, savedH = 9, h = 9, bogadentaH = 2, penyihirH = 8,
+	indrajitH = 7, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
 	dynH = false, prioPrabuSalya = true, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
 	slot1Weapon = "", kerisPos = Vector2.new(575, 415), ultPos = Vector2.new(305, 405),
 	autoUlt = true, ultCd = 1.5, ultKey = Enum.KeyCode.R,
-	detectRadius = 3500, expandHb = true, hbSize = Vector3.new(12, 16, 12),
+	detectRadius = 3500, expandHb = true, hbSize = Vector3.new(14, 18, 14),
 	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCd = 1.1,
 	kumbaDodgeRange = 46, kumbaDodgeCd = 0.55,
 	antiFling = true, maxLinVel = 65, maxAngVel = 12, scanInterval = 3.0,
@@ -55,7 +55,7 @@ C.durgaPeakRadius = 85
 
 local S = {
 	mode = "tengah", running = false, closed = false, elapsed = 0, lastTick = nil,
-	statusLine = "Status: Idle", activeModel = nil, activePart = nil, flickUntil = 0, lastFlickStart = 0, flickSeq = 0,
+	statusLine = "Status: Idle", activeModel = nil, activePart = nil,
 	lastSlotKey = 0, lastEquipTry = 0, lastUlt = 0, lastDodge = 0, lastHealth = nil, lockedSlot1 = nil,
 	lastExpandedModel = nil, lastEnemyCache = 0, lastFallbackScan = 0, cachedUltRemote = nil,
 	lastHbDodge = 0, selectedConfig = "Default",
@@ -125,26 +125,6 @@ local function getChar()
 	return c, hrp, hum
 end
 
-local function resetRewardLock() S.chestClaimed = false; S.pendingReward = nil; S.pendingRewardObj = nil; S.pendingRewardToken += 1 end
-local function clearRespawnHold() S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
-
-local function beginRespawnEquipHold(reason, delaySec)
-	if S.closed or not S.running then return end
-	S.respawnWaitUntil = os.clock() + math.max(0.5, tonumber(delaySec) or C.respawnEquipDelay or 2.0)
-	S.respawnWaitReason = tostring(reason or "Menunggu respawn & equip weapon")
-	S.activeModel = nil; S.activePart = nil; S.flickUntil = 0; S.batch.locked = false; S.batch.currentModel = nil; table.clear(S.batch.queue)
-	local _, hrp = getChar()
-	if hrp and hrp.Parent then hrp.Anchored = false end
-end
-
-local function getRespawnWaitLeft()
-	if S.closed or not S.running then clearRespawnHold(); return 0, "" end
-	local left = (S.respawnWaitUntil or 0) - os.clock()
-	if left > 0 then return left, S.respawnWaitReason end
-	if S.respawnWaitUntil > 0 then S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
-	return 0, ""
-end
-
 local function nearSpawn(hrp) return hrp and hrp.Parent and (hrp.Position - C.spawnPos).Magnitude <= C.spawnRadius end
 local function setStatus(txt) if type(txt) == "string" and txt ~= "" then S.statusLine = txt end; if F.renderStatus then F.renderStatus() end end
 
@@ -211,7 +191,7 @@ local function clearDurgaHold() S.durgaDefeated = false; S.holdUntilSpawn = fals
 
 local function activateDurgaHold(hrp, msg)
 	if S.closed or nearSpawn(hrp) then return false end
-	S.durgaDefeated = true; S.holdUntilSpawn = true; S.activeModel = nil; S.activePart = nil; S.flickUntil = 0
+	S.durgaDefeated = true; S.holdUntilSpawn = true; S.activeModel = nil; S.activePart = nil
 	S.wp.clearedAt = nil; S.wp.delayUntil = 0; S.wp.delayReason = ""; S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	setStatus(msg or "Bathari Durga kalah -> Hold TP waypoint sampai kembali ke spawn...")
@@ -335,46 +315,7 @@ local function pressKey(kc)
 	return true
 end
 
-local function tpPos(hrp, pos, overrideH)
-	if S.closed or not hrp or not hrp.Parent or typeof(pos) ~= "Vector3" or getRespawnWaitLeft() > 0 then return end
-	local hOff = tonumber(overrideH)
-	if hOff == nil then
-		hOff = ((S.flickUntil or 0) > os.clock()) and (tonumber(C.hitH) or 6.5) or (tonumber(C.h) or 9)
-	end
-	hrp.Anchored = false; hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
-	hrp.CFrame = CFrame.lookAt(pos + Vector3.new(0, hOff, 0), pos)
-	hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
-end
-
-local function triggerAttack(tool)
-	local _, hrp = getChar()
-	local part = S.activePart
-	local highH = tonumber(C.h) or 9
-	local hitH = tonumber(C.hitH) or 6.5
-	local now = os.clock()
-	if hrp and hrp.Parent and part and part.Parent and highH > (hitH + 2.5) and (now - (S.lastFlickStart or 0)) >= (tonumber(C.flickCd) or 0.22) then
-		local dur = tonumber(C.flickDur) or 0.14
-		S.lastFlickStart = now
-		S.flickUntil = now + dur
-		S.flickSeq += 1
-		local seq = S.flickSeq
-		tpPos(hrp, part.Position, hitH)
-		if tool then pcall(function() tool:Activate() end) end
-		tapPos(C.kerisPos, true)
-		task.delay(dur, function()
-			if not S.closed and S.running and seq == S.flickSeq and os.clock() >= (S.flickUntil - 0.01) then
-				local _, curHrp = getChar()
-				local curPart = S.activePart
-				if curHrp and curHrp.Parent and curPart and curPart.Parent then
-					tpPos(curHrp, curPart.Position, highH)
-				end
-			end
-		end)
-	else
-		if tool then pcall(function() tool:Activate() end) end
-		tapPos(C.kerisPos, true)
-	end
-end
+local function triggerAttack(tool) if tool then pcall(function() tool:Activate() end) end; tapPos(C.kerisPos, true) end
 
 local function mountGui(sg)
 	local gh = (typeof(gethui) == "function") and gethui() or nil
@@ -580,6 +521,26 @@ end
 local function saveWpProg()
 	local idx = math.clamp(S.srigala.resumeIndex or S.wp.index or S.wp.lastVisited or S.wp.savedIndex or 1, 1, #C.waypoints)
 	S.wp.savedIndex = idx; S.wp.lastVisited = idx; S.wp.clearedAt = nil
+end
+
+local function resetRewardLock() S.chestClaimed = false; S.pendingReward = nil; S.pendingRewardObj = nil; S.pendingRewardToken += 1 end
+local function clearRespawnHold() S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
+
+local function beginRespawnEquipHold(reason, delaySec)
+	if S.closed or not S.running then return end
+	S.respawnWaitUntil = os.clock() + math.max(0.5, tonumber(delaySec) or C.respawnEquipDelay or 2.0)
+	S.respawnWaitReason = tostring(reason or "Menunggu respawn & equip weapon")
+	S.activeModel = nil; S.activePart = nil; S.batch.locked = false; S.batch.currentModel = nil; table.clear(S.batch.queue)
+	local _, hrp = getChar()
+	if hrp and hrp.Parent then hrp.Anchored = false end
+end
+
+local function getRespawnWaitLeft()
+	if S.closed or not S.running then clearRespawnHold(); return 0, "" end
+	local left = (S.respawnWaitUntil or 0) - os.clock()
+	if left > 0 then return left, S.respawnWaitReason end
+	if S.respawnWaitUntil > 0 then S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
+	return 0, ""
 end
 
 local function resetOnSpawn()
@@ -1157,12 +1118,19 @@ local function findSrigala()
 	return nil, nil
 end
 
+local function tpPos(hrp, pos)
+	if S.closed or not hrp or not hrp.Parent or typeof(pos) ~= "Vector3" or getRespawnWaitLeft() > 0 then return end
+	hrp.Anchored = false; hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.CFrame = CFrame.lookAt(pos + Vector3.new(0, tonumber(C.h) or 9, 0), pos)
+	hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+end
+
 local function teleToArenaSima()
 	if S.closed then return end
 	local _, hrp, hum = getChar()
 	if not hrp or not hum or hum.Health <= 0 then setStatus("Gagal TP Sima: Karakter belum siap."); return end
 	if S.running then S.running = false; clearRespawnHold(); saveWpProg(); tickDur(); if UI.toggleBtn and UI.toggleBtn.Parent then UI.toggleBtn.Text = "FARM: OFF"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(175, 45, 45) end end
-	S.activeModel = nil; S.activePart = nil; S.flickUntil = 0; clearHb()
+	S.activeModel = nil; S.activePart = nil; clearHb()
 	local target, sima = C.simaPos, Workspace:FindFirstChild("ArenaSima")
 	if sima then
 		local pusat = sima:GetAttribute("Pusat")
@@ -1245,7 +1213,7 @@ local function stepWp(hrp, tool, dodged)
 end
 
 local function resetRuntime()
-	S.activeModel = nil; S.activePart = nil; S.flickUntil = 0; S.lastExpandedModel = nil; S.lastHealth = nil
+	S.activeModel = nil; S.activePart = nil; S.lastExpandedModel = nil; S.lastHealth = nil
 	S.wp.delayUntil = 0; S.wp.delayReason = ""; S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
 	S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
 	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil; S.kumbaWatch.lastAksi = nil; S.kumbaWatch.lastAksiDur = nil; S.kumbaWatch.lastCombo = 0
@@ -1256,7 +1224,7 @@ local function resetRuntime()
 end
 
 local function clearActive()
-	S.activeModel = nil; S.activePart = nil; S.flickUntil = 0; S.lastHealth = nil
+	S.activeModel = nil; S.activePart = nil; S.lastHealth = nil
 	local char, hrp = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	updHeight(nil); setFarmCollide(char, false); clearHb()
@@ -1314,7 +1282,7 @@ local function farmStep(char, hrp, hum)
 		setStatus(string.format("[SCAN STOP | Sisa:%d]%s %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, tagSalya, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
 		triggerAttack(tool)
 	else
-		pruneBatch(pos); S.activeModel = nil; S.activePart = nil; S.flickUntil = 0; updHeight(nil); clearHb(); tryUlt()
+		pruneBatch(pos); S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); tryUlt()
 		setStatus(string.format("%s%s", (S.mode == "dungeon hutan") and "Cari Prabu Salya / Buto Prabu Salya / Hutan" or "Cari Kumbakarna/Indrajit (Tengah)", dodged and " | DODGE" or ""))
 	end
 end
@@ -1367,7 +1335,7 @@ onClick(UI.restoreBtn, function() if not S.closed then S.minimizedMode = false; 
 
 onClick(UI.closeBtn, function()
 	if S.closed then return end
-	tickDur(); clearRespawnHold(); resetBatch(); S.closed = true; S.running = false; S.activeModel = nil; S.activePart = nil; S.flickUntil = 0; S.minimizedMode = false
+	tickDur(); clearRespawnHold(); resetBatch(); S.closed = true; S.running = false; S.activeModel = nil; S.activePart = nil; S.minimizedMode = false
 	setFarmCollide(player.Character, false); clearHb(); if S.fpsEnabled then F.applyFps(false) end
 	for _, lst in ipairs({ M.charConn, M.conn }) do for _, c in ipairs(lst) do pcall(function() c:Disconnect() end) end; table.clear(lst) end
 	pcall(function() UI.gui:Destroy() end)
@@ -1491,9 +1459,9 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 			local remGui = getRemEnemiesGui()
 			if not S.spawnResetDone and isDurgaDefeatedCtx(hrp, S.activeModel, remGui) then activateDurgaHold(hrp, "Bathari Durga kalah -> Hold TP waypoint sampai kembali ke spawn...")
 			elseif S.mode == "dungeon hijau" and S.wp.armedLast then startTpDelay(C.tpDelayDur, "Musuh terakhir (1) kalah") end
-			S.activeModel = nil; S.activePart = nil; S.flickUntil = 0; S.lastEnemyCache = 0; updHeight(nil)
+			S.activeModel = nil; S.activePart = nil; S.lastEnemyCache = 0; updHeight(nil)
 		end
-	else S.activeModel = nil; S.activePart = nil; S.flickUntil = 0; updHeight(nil); hrp.Anchored = false end
+	else S.activeModel = nil; S.activePart = nil; updHeight(nil); hrp.Anchored = false end
 end))
 
 task.spawn(scanEnemies)
@@ -1501,5 +1469,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "tengah"; syncTabs(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO] FULL Mobile 960x540 aktif (<=200 local, Clean + Fix Equip + Reward + Fix FlickHit)")
+	print("[BUTO] FULL Mobile 960x540 aktif (<=200 local, Clean + Fix Equip + Reward)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
