@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip FULL Mobile 960x540 (<=200 local, Clean + Fix Equip + Player Info)...") end)
+pcall(function() print("[BUTO] Memulai skrip FULL Mobile 960x540 (<=200 local, Clean + Fix Equip + Reward)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -600,10 +600,11 @@ end
 
 local function isRewardAmount(txt)
 	local clean = tostring(txt or ""):gsub("<[^>]+>", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-	if clean == "" or #clean > 35 then return false end
+	if clean == "" or #clean > 40 then return false end
 	local l = clean:lower()
 	if string.find(l, "diterima", 1, true) or string.find(l, "saldo diperbarui", 1, true) or string.find(l, "pemenang", 1, true) or string.find(clean, "·", 1, true) then return false end
-	return string.find(l, "koin", 1, true) ~= nil or string.find(l, "coin", 1, true) ~= nil or string.find(l, "uang", 1, true) ~= nil or string.find(l, "rp", 1, true) ~= nil or string.match(clean, "^[%+%-]?%d[%d%.,]*%s*%a*$") ~= nil
+	if string.find(l, "koin", 1, true) or string.find(l, "coin", 1, true) or string.find(l, "uang", 1, true) or string.find(l, "rp", 1, true) then return true end
+	return string.match(clean, "^[%+%-]?%d[%d%.,%s]*%a*$") ~= nil
 end
 
 local function parseRewardText(raw)
@@ -622,16 +623,26 @@ end
 
 local function findRewardPair(obj)
 	local mult, detail, cont = nil, nil, obj and obj.Parent
-	for _ = 1, 4 do
+	for _ = 1, 5 do
 		if not cont or cont == playerGui then break end
 		for _, d in ipairs(cont:GetDescendants()) do
 			if (d:IsA("TextLabel") or d:IsA("TextButton")) and d ~= obj then
 				local t = tostring(d.Text or ""):gsub("<[^>]+>", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-				if not mult then local m = string.match(t:lower(), "^([1-5])%s*x$") or string.match(t:lower(), "^x%s*([1-5])$"); if m then mult = m end end
-				if not detail and t ~= "" then local ex = parseRewardText(t); if ex and ex:lower() ~= tostring(obj.Text or ""):lower() then detail = ex end end
+				if not mult then
+					local m = string.match(t:lower(), "^([1-5])%s*x$") or string.match(t:lower(), "^x%s*([1-5])$")
+					if m then mult = m end
+				end
+				if not detail and t ~= "" then
+					if isRewardAmount(t) then
+						detail = t
+					else
+						local ex = parseRewardText(t)
+						if ex and ex:lower() ~= tostring(obj.Text or ""):lower() then detail = ex end
+					end
+				end
 			end
 		end
-		if mult or detail then break end
+		if mult and detail then break end
 		cont = cont.Parent
 	end
 	if not detail then
@@ -666,7 +677,7 @@ local function queueReward(rawTxt, srcObj)
 	if not ex then return end
 	S.pendingReward = ex; S.pendingRewardObj = srcObj; S.pendingRewardToken += 1
 	local tok = S.pendingRewardToken
-	task.delay(0.65, function()
+	task.delay(1.0, function()
 		if S.closed or S.chestClaimed or tok ~= S.pendingRewardToken then return end
 		local base = S.pendingReward
 		local mult, detail = findRewardPair(S.pendingRewardObj)
@@ -1458,5 +1469,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "tengah"; syncTabs(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO] FULL Mobile 960x540 aktif (<=200 local, Clean + Fix Equip + Player Info)")
+	print("[BUTO] FULL Mobile 960x540 aktif (<=200 local, Clean + Fix Equip + Reward)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
