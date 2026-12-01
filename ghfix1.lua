@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip Mobile 960x540 (Waypoint Jembatan + Hold Durga + Srigala Kresna + Reward Value + Dodge Groundslam Kumba + Dungeon Hutan)...") end)
+pcall(function() print("[BUTO] Memulai skrip Mobile 960x540 (+ Prioritas Prabu Salya / Buto Prabu Salya di Dungeon Hutan)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -27,6 +27,7 @@ local C = {
 	btnH = 22,
 	txtSz = 11,
 	spawnPos = Vector3.new(0.0, 204.5, 0.0),
+	simaPos = Vector3.new(0.0, 400.0, 4200.0),
 	spawnRadius = 45,
 	wpScanRadius = 300,
 	wpArriveDist = 22,
@@ -40,12 +41,13 @@ local C = {
 	penyihirH = 8,
 	indrajitH = 7,
 	kumbakarnaH = 9,
+	prabuSalyaH = 9,
 	dynH = false,
+	prioPrabuSalya = true,
 	prioKumbakarna = true,
 	prioIndrajit = true,
 	prioSrigala = true,
 	slot1Weapon = "",
-	-- Posisi tombol Attack (Keris) pada resolusi 960x540 (kanan bawah, di bawah tombol dash & kanan tombol Brajamusti)
 	kerisPos = Vector2.new(575, 415),
 	ultPos = Vector2.new(305, 405),
 	autoUlt = true,
@@ -215,8 +217,24 @@ local M = {
 local UI = {}
 local F = {}
 
+local function normName(model)
+	return model.Name:lower():gsub("[%s_]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function isPrabuSalya(model)
+	if not model or not model.Parent then return false end
+	local n = normName(model)
+	local jenis = tostring(model:GetAttribute("Jenis") or ""):lower():gsub("[%s_]+", " ")
+	local bos = tostring(model:GetAttribute("Boss") or model:GetAttribute("Tipe") or ""):lower():gsub("[%s_]+", " ")
+	return string.find(n, "prabu salya", 1, true) ~= nil
+		or string.find(n, "buto prabu salya", 1, true) ~= nil
+		or string.find(jenis, "prabu salya", 1, true) ~= nil
+		or string.find(bos, "prabu salya", 1, true) ~= nil
+end
+
 local function isHutanTarget(model)
 	if not model or not model.Parent then return false end
+	if isPrabuSalya(model) then return true end
 	local n = model.Name:lower():gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
 	return n == "buto cakil"
 		or n == "buto cakil raksasa"
@@ -516,7 +534,7 @@ local function triggerAttack(tool)
 	tapPos(C.kerisPos, true)
 end
 
--- UI Setup (Mobile 960x540)
+-- UI Setup (Mobile 960x540 + Menu Tele ArenaSima)
 local function mountGui(sg)
 	local gh = (typeof(gethui) == "function") and gethui() or nil
 	for _, parent in ipairs({ playerGui, gh, game:GetService("CoreGui") }) do
@@ -557,7 +575,7 @@ local function pad(inst, px, py)
 end
 
 UI.frame = Instance.new("Frame")
-UI.frame.Size = UDim2.fromOffset(C.panelW, 134)
+UI.frame.Size = UDim2.fromOffset(C.panelW, 156)
 UI.frame.AnchorPoint = Vector2.new(0.5, 0.5)
 UI.frame.Position = UDim2.new(0.5, 0, 0.5, 0)
 UI.frame.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
@@ -676,11 +694,11 @@ mainLay.Padding = UDim.new(0, C.cardGap)
 mainLay.SortOrder = Enum.SortOrder.LayoutOrder
 mainLay.Parent = UI.mainContent
 
-local function makeCard(titleTxt, expH, order, accCol)
+local function makeCard(titleTxt, expH, order, accCol, startExpanded)
 	local colH = C.hdrH + 6
-	local collapsed = true
+	local collapsed = (startExpanded ~= true)
 	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, -2, 0, colH)
+	card.Size = UDim2.new(1, -2, 0, collapsed and colH or expH)
 	card.BackgroundColor3 = Color3.fromRGB(34, 34, 45)
 	card.BorderSizePixel = 0
 	card.LayoutOrder = order
@@ -706,7 +724,7 @@ local function makeCard(titleTxt, expH, order, accCol)
 	btn.Position = UDim2.new(1, -16, 0, 0)
 	btn.BackgroundColor3 = Color3.fromRGB(56, 60, 78)
 	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	btn.Text = "+"
+	btn.Text = collapsed and "+" or "-"
 	btn.Font = Enum.Font.SourceSansBold
 	btn.TextSize = C.txtSz
 	btn.ZIndex = 14
@@ -717,7 +735,7 @@ local function makeCard(titleTxt, expH, order, accCol)
 	body.Size = UDim2.new(1, 0, 1, -(C.hdrH + 2))
 	body.Position = UDim2.new(0, 0, 0, C.hdrH + 2)
 	body.BackgroundTransparency = 1
-	body.Visible = false
+	body.Visible = not collapsed
 	body.ZIndex = 13
 	body.Parent = card
 
@@ -761,7 +779,7 @@ F.syncMenuH = function()
 	UI.mainContent.CanvasSize = UDim2.new(0, 0, 0, tot + 2)
 end
 
-local bFarm = makeCard("AUTO FARM & ATAS", 72, 1, Color3.fromRGB(140, 215, 165))
+local bFarm = makeCard("AUTO FARM & ATAS", 72, 1, Color3.fromRGB(140, 215, 165), false)
 local r2 = C.btnH + 3
 
 UI.toggleBtn = Instance.new("TextButton")
@@ -790,13 +808,26 @@ UI.hPlus.Size = UDim2.new(0.22, -2, 0, C.btnH); UI.hPlus.Position = UDim2.new(0.
 UI.hPlus.BackgroundColor3 = Color3.fromRGB(72, 76, 98); UI.hPlus.TextColor3 = Color3.fromRGB(255, 255, 255)
 UI.hPlus.Text = "+"; UI.hPlus.Font = Enum.Font.SourceSansBold; UI.hPlus.TextSize = C.txtSz + 1; UI.hPlus.ZIndex = 14; UI.hPlus.Parent = bFarm; corner(UI.hPlus, 3)
 
-local bFps = makeCard("FPS BOOST", 44, 2, Color3.fromRGB(130, 200, 255))
+-- Menu khusus Teleport ke ArenaSima (Pusat = 0, 400, 4200)
+local bSima = makeCard("TELE ARENA SIMA", 44, 2, Color3.fromRGB(255, 175, 115), true)
+UI.teleSimaBtn = Instance.new("TextButton")
+UI.teleSimaBtn.Size = UDim2.new(1, 0, 0, C.btnH)
+UI.teleSimaBtn.BackgroundColor3 = Color3.fromRGB(185, 92, 42)
+UI.teleSimaBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+UI.teleSimaBtn.Text = "TP KE ARENA SIMA"
+UI.teleSimaBtn.Font = Enum.Font.SourceSansBold
+UI.teleSimaBtn.TextSize = C.txtSz
+UI.teleSimaBtn.ZIndex = 14
+UI.teleSimaBtn.Parent = bSima
+corner(UI.teleSimaBtn, 4)
+
+local bFps = makeCard("FPS BOOST", 44, 3, Color3.fromRGB(130, 200, 255), false)
 UI.fpsBtn = Instance.new("TextButton")
 UI.fpsBtn.Size = UDim2.new(1, 0, 0, C.btnH); UI.fpsBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 86)
 UI.fpsBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.fpsBtn.Text = "FPS BOOST: OFF"
 UI.fpsBtn.Font = Enum.Font.SourceSansBold; UI.fpsBtn.TextSize = C.txtSz; UI.fpsBtn.ZIndex = 14; UI.fpsBtn.Parent = bFps; corner(UI.fpsBtn, 4)
 
-local bCfg = makeCard("CONFIG", 116, 3, Color3.fromRGB(130, 220, 175))
+local bCfg = makeCard("CONFIG", 116, 4, Color3.fromRGB(130, 220, 175), false)
 UI.cfgBox = Instance.new("TextBox")
 UI.cfgBox.Size = UDim2.new(1, 0, 0, 18); UI.cfgBox.BackgroundColor3 = Color3.fromRGB(42, 42, 56)
 UI.cfgBox.TextColor3 = Color3.fromRGB(255, 255, 255); UI.cfgBox.Text = "Default"; UI.cfgBox.ClearTextOnFocus = false
@@ -819,7 +850,7 @@ UI.cfgScroll.BackgroundColor3 = Color3.fromRGB(22, 22, 30); UI.cfgScroll.BorderS
 UI.cfgScroll.ScrollBarThickness = 2; UI.cfgScroll.ZIndex = 14; UI.cfgScroll.Parent = bCfg; corner(UI.cfgScroll, 3)
 local cfgLay = Instance.new("UIListLayout"); cfgLay.Padding = UDim.new(0, 2); cfgLay.SortOrder = Enum.SortOrder.LayoutOrder; cfgLay.Parent = UI.cfgScroll
 
-local bStat = makeCard("STATUS", 116, 4, Color3.fromRGB(235, 195, 120))
+local bStat = makeCard("STATUS", 116, 5, Color3.fromRGB(235, 195, 120), false)
 UI.infoLbl = Instance.new("TextLabel")
 UI.infoLbl.Size = UDim2.new(1, 0, 0, 72); UI.infoLbl.BackgroundTransparency = 1
 UI.infoLbl.TextColor3 = Color3.fromRGB(235, 235, 240); UI.infoLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -1650,7 +1681,8 @@ local function updHeight(m)
 		local h = m:FindFirstChildOfClass("Humanoid") or m:FindFirstChildWhichIsA("Humanoid", true)
 		if h and h.Health > 0 then
 			local n = m.Name:lower()
-			if string.find(n, "bogadenta", 1, true) or string.find(n, "prabu", 1, true) then ov = C.bogadentaH
+			if string.find(n, "bogadenta", 1, true) or string.find(n, "prabu", 1, true) then
+				if isPrabuSalya(m) then ov = C.prabuSalyaH else ov = C.bogadentaH end
 			elseif string.find(n, "penyihir", 1, true) or string.find(n, "witch", 1, true) then ov = C.penyihirH
 			elseif string.find(n, "kumbakarna", 1, true) then ov = C.kumbakarnaH
 			elseif string.find(n, "indrajit", 1, true) then ov = C.indrajitH end
@@ -1699,6 +1731,7 @@ local function getEnemies(force)
 				if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
 				table.insert(list, {
 					model = m, hum = h, root = rt, isDurga = dg,
+					isPrabuSalya = isPrabuSalya(m),
 					isKumbakarna = string.find(nl, "kumbakarna", 1, true) ~= nil,
 					isIndrajit = string.find(nl, "indrajit", 1, true) ~= nil,
 					isSrigala = isSrigala(m) or string.find(nl, "srigala seta", 1, true) ~= nil or string.find(nl, "serigala seta", 1, true) ~= nil,
@@ -1732,6 +1765,58 @@ local function tpPos(hrp, pos)
 	hrp.Anchored = false; hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
 	hrp.CFrame = CFrame.lookAt(pos + Vector3.new(0, tonumber(C.h) or 9, 0), pos)
 	hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+end
+
+local function getArenaSimaPos()
+	local sima = Workspace:FindFirstChild("ArenaSima")
+	if sima then
+		local pusat = sima:GetAttribute("Pusat")
+		if typeof(pusat) == "Vector3" then
+			return pusat
+		elseif type(pusat) == "string" then
+			local x, y, z = string.match(pusat, "([%-%.%d]+)%s*,%s*([%-%.%d]+)%s*,%s*([%-%.%d]+)")
+			if x and y and z then
+				return Vector3.new(tonumber(x), tonumber(y), tonumber(z))
+			end
+		end
+	end
+	return C.simaPos
+end
+
+local function teleToArenaSima()
+	if S.closed then return end
+	local _, hrp, hum = getChar()
+	if not hrp or not hum or hum.Health <= 0 then
+		setStatus("Gagal TP Sima: Karakter belum siap.")
+		return
+	end
+
+	if S.running then
+		S.running = false
+		saveWpProg()
+		tickDur()
+		if UI.toggleBtn and UI.toggleBtn.Parent then
+			UI.toggleBtn.Text = "FARM: OFF"
+			UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(175, 45, 45)
+		end
+	end
+
+	S.activeModel = nil
+	S.activePart = nil
+	clearHb()
+
+	local target = getArenaSimaPos()
+	hrp.Anchored = false
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.CFrame = CFrame.new(target + Vector3.new(0, 5, 0))
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+
+	setStatus(string.format("TP ArenaSima (%.0f, %.0f, %.0f)", target.X, target.Y, target.Z))
+	pcall(function()
+		print(string.format("[BUTO][SIMA] Teleport ke ArenaSima -> X: %.1f | Y: %.1f | Z: %.1f", target.X, target.Y + 5, target.Z))
+	end)
 end
 
 local function nearestEnemy(center, rad, force)
@@ -1882,6 +1967,18 @@ local function pruneBatch(pos)
 	if #S.batch.queue == 0 then S.batch.locked = false; S.batch.currentModel = nil end
 end
 
+local function hasHigherHutanSalya(pos)
+	if S.mode ~= "dungeon hutan" or not C.prioPrabuSalya then return false end
+	for _, e in ipairs(getEnemies(true)) do
+		if e.isPrabuSalya and validBatch(e, pos) then
+			if e.model ~= S.batch.currentModel then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function farmStep(char, hrp, hum)
 	if not char or not hrp or not hum or hum.Health <= 0 then resetBatch(); clearActive(); setStatus("Waiting character..."); return end
 	setFarmCollide(char, true); antiFling(hrp, hum)
@@ -1893,15 +1990,26 @@ local function farmStep(char, hrp, hum)
 
 	local pos = hrp.Position
 	pruneBatch(pos)
+	if hasHigherHutanSalya(pos) then
+		resetBatch()
+	end
 	if not S.batch.locked and #S.batch.queue == 0 then
 		local cand = {}
 		for _, e in ipairs(getEnemies(true)) do
 			if validBatch(e, pos) then
-				table.insert(cand, { model = e.model, hum = e.hum, root = e.root, dist = (pos - e.root.Position).Magnitude, isKumbakarna = e.isKumbakarna, isIndrajit = e.isIndrajit, isSrigala = e.isSrigala, isDurga = e.isDurga })
+				table.insert(cand, {
+					model = e.model, hum = e.hum, root = e.root,
+					dist = (pos - e.root.Position).Magnitude,
+					isPrabuSalya = e.isPrabuSalya,
+					isKumbakarna = e.isKumbakarna, isIndrajit = e.isIndrajit, isSrigala = e.isSrigala, isDurga = e.isDurga
+				})
 			end
 		end
 		table.sort(cand, function(a, b)
 			if a.isDurga ~= b.isDurga then return a.isDurga end
+			if S.mode == "dungeon hutan" and C.prioPrabuSalya and a.isPrabuSalya ~= b.isPrabuSalya then
+				return a.isPrabuSalya
+			end
 			if C.prioKumbakarna and a.isKumbakarna ~= b.isKumbakarna then return a.isKumbakarna end
 			if C.prioIndrajit and a.isIndrajit ~= b.isIndrajit then return a.isIndrajit end
 			if C.prioSrigala and a.isSrigala ~= b.isSrigala then return a.isSrigala end
@@ -1916,11 +2024,12 @@ local function farmStep(char, hrp, hum)
 		if isKumbakarnaBoss(ch.model) then hookKumbakarnaWatch(ch.model) end
 		updHeight(ch.model); expandHb(ch.model); tpPos(hrp, ch.root.Position)
 		local uf = tryUlt()
-		setStatus(string.format("[SCAN STOP | Sisa:%d] %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
+		local tagSalya = (S.mode == "dungeon hutan" and ch.isPrabuSalya) and " [PRABU SALYA]" or ""
+		setStatus(string.format("[SCAN STOP | Sisa:%d]%s %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, tagSalya, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
 		triggerAttack(tool)
 	else
 		pruneBatch(pos); S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); tryUlt()
-		local idleMsg = (S.mode == "dungeon hutan") and "Cari Buto Cakil / Aswatama (Hutan)" or "Cari Kumbakarna/Indrajit (Tengah)"
+		local idleMsg = (S.mode == "dungeon hutan") and "Cari Prabu Salya / Buto Prabu Salya / Hutan" or "Cari Kumbakarna/Indrajit (Tengah)"
 		setStatus(string.format("%s%s", idleMsg, dodged and " | DODGE" or ""))
 	end
 end
@@ -1956,6 +2065,7 @@ end
 onClick(UI.hijauBtn, function() switchMode("dungeon hijau") end)
 onClick(UI.tengahBtn, function() switchMode("tengah") end)
 onClick(UI.hutanBtn, function() switchMode("dungeon hutan") end)
+onClick(UI.teleSimaBtn, function() teleToArenaSima() end)
 
 onClick(UI.miniBtn, function()
 	if S.closed then return end
@@ -2081,12 +2191,20 @@ table.insert(M.conn, Workspace.DescendantAdded:Connect(function(d)
 		if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
 			M.trackedHum[m] = d
 			if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
+			if S.mode == "dungeon hutan" and C.prioPrabuSalya and isPrabuSalya(m) then
+				S.lastEnemyCache = 0
+				resetBatch()
+			end
 		end
 	elseif d:IsA("Model") and not Players:GetPlayerFromCharacter(d) then
 		local h = d:FindFirstChildOfClass("Humanoid") or d:FindFirstChildWhichIsA("Humanoid", true)
 		if h and h.Health > 0 and not isExcluded(d, h) then
 			M.trackedHum[d] = h
 			if isKumbakarnaBoss(d) then hookKumbakarnaWatch(d) end
+			if S.mode == "dungeon hutan" and C.prioPrabuSalya and isPrabuSalya(d) then
+				S.lastEnemyCache = 0
+				resetBatch()
+			end
 		end
 	end
 end))
@@ -2207,7 +2325,9 @@ end
 task.spawn(scanEnemies)
 xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "tengah"; syncTabs(); F.refreshCfgs()
-	for _, c in ipairs(M.subCtrls) do c.setCol(true) end
+	for i, c in ipairs(M.subCtrls) do
+		c.setCol(i ~= 2)
+	end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
 	logPos(true); logStage(true)
 	local function onAttr() if not S.closed then S.cachedStage = nil; pcall(function() logStage(false) end) end end
@@ -2216,5 +2336,5 @@ xpcall(function()
 	task.spawn(function()
 		while not S.closed do logPos(false); logStage(false); task.wait(1.0) end
 	end)
-	print("[BUTO] Mobile 960x540 aktif (Keris Attack Pos + Dungeon Hutan)")
+	print("[BUTO] Mobile 960x540 aktif (+ Prioritas Prabu Salya / Buto Prabu Salya di Dungeon Hutan)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
