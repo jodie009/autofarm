@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip Mobile 960x540 (+ Prioritas Prabu Salya / Buto Prabu Salya di Dungeon Hutan)...") end)
+pcall(function() print("[BUTO] Memulai skrip Mobile 960x540 (+ Equip Weapon Dungeon Hutan & Tinggi Buto Prabu Salya = 5)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -42,6 +42,7 @@ local C = {
 	indrajitH = 7,
 	kumbakarnaH = 9,
 	prabuSalyaH = 9,
+	butoPrabuSalyaH = 5,
 	dynH = false,
 	prioPrabuSalya = true,
 	prioKumbakarna = true,
@@ -221,13 +222,23 @@ local function normName(model)
 	return model.Name:lower():gsub("[%s_]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
 end
 
+local function isButoPrabuSalya(model)
+	if not model or not model.Parent then return false end
+	local n = normName(model)
+	local jenis = tostring(model:GetAttribute("Jenis") or ""):lower():gsub("[%s_]+", " ")
+	local bos = tostring(model:GetAttribute("Boss") or model:GetAttribute("Tipe") or ""):lower():gsub("[%s_]+", " ")
+	return string.find(n, "buto prabu salya", 1, true) ~= nil
+		or string.find(jenis, "buto prabu salya", 1, true) ~= nil
+		or string.find(bos, "buto prabu salya", 1, true) ~= nil
+end
+
 local function isPrabuSalya(model)
 	if not model or not model.Parent then return false end
 	local n = normName(model)
 	local jenis = tostring(model:GetAttribute("Jenis") or ""):lower():gsub("[%s_]+", " ")
 	local bos = tostring(model:GetAttribute("Boss") or model:GetAttribute("Tipe") or ""):lower():gsub("[%s_]+", " ")
-	return string.find(n, "prabu salya", 1, true) ~= nil
-		or string.find(n, "buto prabu salya", 1, true) ~= nil
+	return isButoPrabuSalya(model)
+		or string.find(n, "prabu salya", 1, true) ~= nil
 		or string.find(jenis, "prabu salya", 1, true) ~= nil
 		or string.find(bos, "prabu salya", 1, true) ~= nil
 end
@@ -1447,6 +1458,10 @@ local function equipSlot1(char, hum)
 	return cur
 end
 
+local function equipHutanWeapon(char, hum)
+	return equipSlot1(char, hum)
+end
+
 local function targetRoot(m)
 	if not m then return nil end
 	local hrp = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("HumanoidRootPart", true)
@@ -1681,7 +1696,9 @@ local function updHeight(m)
 		local h = m:FindFirstChildOfClass("Humanoid") or m:FindFirstChildWhichIsA("Humanoid", true)
 		if h and h.Health > 0 then
 			local n = m.Name:lower()
-			if string.find(n, "bogadenta", 1, true) or string.find(n, "prabu", 1, true) then
+			if isButoPrabuSalya(m) then
+				ov = C.butoPrabuSalyaH
+			elseif string.find(n, "bogadenta", 1, true) or string.find(n, "prabu", 1, true) then
 				if isPrabuSalya(m) then ov = C.prabuSalyaH else ov = C.bogadentaH end
 			elseif string.find(n, "penyihir", 1, true) or string.find(n, "witch", 1, true) then ov = C.penyihirH
 			elseif string.find(n, "kumbakarna", 1, true) then ov = C.kumbakarnaH
@@ -1732,6 +1749,7 @@ local function getEnemies(force)
 				table.insert(list, {
 					model = m, hum = h, root = rt, isDurga = dg,
 					isPrabuSalya = isPrabuSalya(m),
+					isButoPrabuSalya = isButoPrabuSalya(m),
 					isKumbakarna = string.find(nl, "kumbakarna", 1, true) ~= nil,
 					isIndrajit = string.find(nl, "indrajit", 1, true) ~= nil,
 					isSrigala = isSrigala(m) or string.find(nl, "srigala seta", 1, true) ~= nil or string.find(nl, "serigala seta", 1, true) ~= nil,
@@ -1985,7 +2003,7 @@ local function farmStep(char, hrp, hum)
 	if handleSpawn(hrp, hum) then return end
 	if S.lastHealth == nil then S.lastHealth = hum.Health end
 	local dodged = tryDodge(hrp, hum)
-	local tool = equipSlot1(char, hum)
+	local tool = (S.mode == "dungeon hutan") and equipHutanWeapon(char, hum) or equipSlot1(char, hum)
 	if S.mode == "dungeon hijau" then stepWp(hrp, tool, dodged); return end
 
 	local pos = hrp.Position
@@ -2001,6 +2019,7 @@ local function farmStep(char, hrp, hum)
 					model = e.model, hum = e.hum, root = e.root,
 					dist = (pos - e.root.Position).Magnitude,
 					isPrabuSalya = e.isPrabuSalya,
+					isButoPrabuSalya = e.isButoPrabuSalya,
 					isKumbakarna = e.isKumbakarna, isIndrajit = e.isIndrajit, isSrigala = e.isSrigala, isDurga = e.isDurga
 				})
 			end
@@ -2024,7 +2043,7 @@ local function farmStep(char, hrp, hum)
 		if isKumbakarnaBoss(ch.model) then hookKumbakarnaWatch(ch.model) end
 		updHeight(ch.model); expandHb(ch.model); tpPos(hrp, ch.root.Position)
 		local uf = tryUlt()
-		local tagSalya = (S.mode == "dungeon hutan" and ch.isPrabuSalya) and " [PRABU SALYA]" or ""
+		local tagSalya = (S.mode == "dungeon hutan" and ch.isPrabuSalya) and (ch.isButoPrabuSalya and " [BUTO PRABU SALYA]" or " [PRABU SALYA]") or ""
 		setStatus(string.format("[SCAN STOP | Sisa:%d]%s %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, tagSalya, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
 		triggerAttack(tool)
 	else
@@ -2045,7 +2064,9 @@ local function hookChar(nc)
 				local bp = player:FindFirstChild("Backpack")
 				if not S.closed and S.running and ch.Parent == nc and bp then ch.Parent = bp end
 				local h = nc:FindFirstChildOfClass("Humanoid")
-				if h and h.Health > 0 then equipSlot1(nc, h) end
+				if h and h.Health > 0 then
+					if S.mode == "dungeon hutan" then equipHutanWeapon(nc, h) else equipSlot1(nc, h) end
+				end
 			end)
 		else
 			S.lockedSlot1 = ch.Name; C.slot1Weapon = ch.Name
@@ -2056,8 +2077,9 @@ end
 local function switchMode(nm)
 	if S.closed or S.mode == nm then return end
 	S.mode = nm; S.wp.clearedAt = nil; S.lastEnemyCache = 0; resetBatch(); syncTabs()
-	local _, hrp = getChar()
+	local ch, hrp, hum = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
+	if S.mode == "dungeon hutan" and ch and hum then equipHutanWeapon(ch, hum) end
 	if nearSpawn(hrp) or S.pvpStatus ~= "ON" then resetOnSpawn() end
 	setStatus(S.running and ("Pindah ke menu: " .. nm) or "Status: Idle")
 end
@@ -2152,6 +2174,10 @@ onClick(UI.toggleBtn, function()
 		local idx = math.clamp(S.wp.savedIndex or S.wp.lastVisited or S.wp.index or 1, 1, #C.waypoints)
 		S.wp.index = idx; S.wp.savedIndex = idx; S.wp.lastVisited = idx; S.wp.clearedAt = nil
 		S.elapsed = 0; S.lastTick = os.clock(); resetBatch(); resetRuntime(); setFarmCollide(player.Character, true); scanEnemies()
+		local chInit, _, humInit = getChar()
+		if chInit and humInit then
+			if S.mode == "dungeon hutan" then equipHutanWeapon(chInit, humInit) else equipSlot1(chInit, humInit) end
+		end
 		UI.toggleBtn.Text = "FARM: ON"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 160, 75); F.renderStatus()
 		task.spawn(function()
 			while S.running and not S.closed do
@@ -2179,7 +2205,13 @@ table.insert(M.conn, player.CharacterAdded:Connect(function(nc)
 	task.spawn(function()
 		local hrp = nc:WaitForChild("HumanoidRootPart", 10)
 		local hum = nc:FindFirstChildOfClass("Humanoid") or nc:WaitForChild("Humanoid", 10)
-		if hrp and not S.closed then resetRuntime(); if S.running and hum then handleSpawn(hrp, hum) end end
+		if hrp and not S.closed then
+			resetRuntime()
+			if S.running and hum then
+				if S.mode == "dungeon hutan" then equipHutanWeapon(nc, hum) else equipSlot1(nc, hum) end
+				handleSpawn(hrp, hum)
+			end
+		end
 	end)
 	syncPvp(true)
 end))
@@ -2336,5 +2368,5 @@ xpcall(function()
 	task.spawn(function()
 		while not S.closed do logPos(false); logStage(false); task.wait(1.0) end
 	end)
-	print("[BUTO] Mobile 960x540 aktif (+ Prioritas Prabu Salya / Buto Prabu Salya di Dungeon Hutan)")
+	print("[BUTO] Mobile 960x540 aktif (+ Equip Weapon Dungeon Hutan & Tinggi Buto Prabu Salya = 5)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
