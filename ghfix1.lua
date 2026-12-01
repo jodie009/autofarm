@@ -7,6 +7,7 @@ local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local _, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
 
@@ -165,6 +166,70 @@ local function onClick(btn, fn)
 	local busy = false
 	table.insert(M.conn, btn.Activated:Connect(function()
 		if busy then return end; busy = true; pcall(fn); task.delay(0.08, function() busy = false end)
+	end))
+end
+
+local function makeDraggable(handle, target, ignoreSet)
+	if not handle or not target then return end
+	handle.Active = true
+	local dragging = false
+	local dragInput = nil
+	local dragStart = Vector2.zero
+	local startTopLeft = Vector2.zero
+
+	local function getViewport()
+		local cam = Workspace.CurrentCamera
+		return cam and cam.ViewportSize or Vector2.new(C.refW, C.refH)
+	end
+
+	local function applyPos(posPx)
+		local vp = getViewport()
+		local sz = target.AbsoluteSize
+		local maxX = math.max(0, vp.X - sz.X)
+		local maxY = math.max(0, vp.Y - sz.Y)
+		local cx = math.clamp(posPx.X, 0, maxX)
+		local cy = math.clamp(posPx.Y, 0, maxY)
+		target.AnchorPoint = Vector2.new(0, 0)
+		target.Position = UDim2.fromOffset(math.floor(cx), math.floor(cy))
+	end
+
+	table.insert(M.conn, handle.InputBegan:Connect(function(inp)
+		if S.closed or not target.Visible then return end
+		if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+		if ignoreSet then
+			for _, btn in ipairs(ignoreSet) do
+				if btn and btn.Visible and btn.AbsoluteSize.X > 0 and btn.AbsoluteSize.Y > 0 then
+					local p0, p1 = btn.AbsolutePosition, btn.AbsolutePosition + btn.AbsoluteSize
+					if inp.Position.X >= p0.X and inp.Position.X <= p1.X and inp.Position.Y >= p0.Y and inp.Position.Y <= p1.Y then
+						return
+					end
+				end
+			end
+		end
+		dragging = true
+		dragInput = inp
+		dragStart = Vector2.new(inp.Position.X, inp.Position.Y)
+		startTopLeft = target.AbsolutePosition
+		table.insert(M.conn, inp.Changed:Connect(function()
+			if inp.UserInputState == Enum.UserInputState.End and dragInput == inp then
+				dragging = false
+				dragInput = nil
+			end
+		end))
+	end))
+
+	table.insert(M.conn, UserInputService.InputChanged:Connect(function(inp)
+		if not dragging or inp ~= dragInput or S.closed then return end
+		if inp.UserInputType ~= Enum.UserInputType.MouseMovement and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+		local delta = Vector2.new(inp.Position.X, inp.Position.Y) - dragStart
+		applyPos(startTopLeft + delta)
+	end))
+
+	table.insert(M.conn, UserInputService.InputEnded:Connect(function(inp)
+		if inp == dragInput then
+			dragging = false
+			dragInput = nil
+		end
 	end))
 end
 
@@ -454,7 +519,10 @@ local function makeCard(titleTxt, expH, order, accCol, startExpanded)
 end
 
 local function centerMain()
-	if not S.closed and UI.frame and UI.frame.Parent then UI.frame.AnchorPoint = Vector2.new(0.5, 0.5); UI.frame.Position = UDim2.new(0.5, 0, 0.5, 0) end
+	if not S.closed and UI.frame and UI.frame.Parent then
+		UI.frame.AnchorPoint = Vector2.new(0.5, 0.5)
+		UI.frame.Position = UDim2.new(0.5, 0, 0.5, 0)
+	end
 end
 
 F.syncMenuH = function()
@@ -508,6 +576,9 @@ local hTit = Instance.new("TextLabel"); hTit.Size = UDim2.new(1, -24, 1, 0); hTi
 UI.histClose = Instance.new("TextButton"); UI.histClose.Size = UDim2.fromOffset(16, C.titleH - 4); UI.histClose.Position = UDim2.new(1, -18, 0, 2); UI.histClose.BackgroundColor3 = Color3.fromRGB(170, 50, 50); UI.histClose.TextColor3 = Color3.fromRGB(255, 255, 255); UI.histClose.Text = "X"; UI.histClose.Font = Enum.Font.SourceSansBold; UI.histClose.TextSize = C.txtSz; UI.histClose.ZIndex = 22; UI.histClose.Parent = hBar; corner(UI.histClose, 3)
 UI.histScroll = Instance.new("ScrollingFrame"); UI.histScroll.Size = UDim2.new(1, -8, 1, -(C.titleH + 8)); UI.histScroll.Position = UDim2.new(0, 4, 0, C.titleH + 4); UI.histScroll.BackgroundColor3 = Color3.fromRGB(30, 30, 40); UI.histScroll.BorderSizePixel = 0; UI.histScroll.ScrollBarThickness = 3; UI.histScroll.ZIndex = 21; UI.histScroll.Parent = UI.histFrame; corner(UI.histScroll, 4); pad(UI.histScroll, 4, 4)
 local hLay = Instance.new("UIListLayout"); hLay.Padding = UDim.new(0, 3); hLay.SortOrder = Enum.SortOrder.LayoutOrder; hLay.Parent = UI.histScroll
+
+makeDraggable(mBar, UI.miniFrame)
+makeDraggable(hBar, UI.histFrame, { UI.histClose })
 
 F.syncMenuH(); centerMain()
 
@@ -1341,10 +1412,11 @@ onClick(UI.miniBtn, function()
 	S.minimizedMode = true; UI.frame.Visible = false; UI.restoreBtn.Visible = true; F.renderStatus(); F.refreshHist()
 	local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(C.refW, C.refH)
 	local sx, sy = math.clamp(10, 4, math.max(4, vp.X - C.panelW - 4)), math.clamp(32, 4, math.max(4, vp.Y - UI.miniFrame.Size.Y.Offset - 4))
-	UI.miniFrame.Position = UDim2.fromOffset(sx, sy)
+	UI.miniFrame.AnchorPoint = Vector2.new(0, 0); UI.miniFrame.Position = UDim2.fromOffset(sx, sy)
 	local hx = (sx + C.panelW + 8 + C.panelW > vp.X - 4) and sx or (sx + C.panelW + 8)
 	local hy = (hx == sx) and math.min(math.max(4, vp.Y - UI.histFrame.Size.Y.Offset - 4), sy + UI.miniFrame.Size.Y.Offset + 6) or sy
-	UI.histFrame.Position = UDim2.fromOffset(math.floor(hx), math.floor(hy)); UI.miniFrame.Visible = true; UI.histFrame.Visible = true
+	UI.histFrame.AnchorPoint = Vector2.new(0, 0); UI.histFrame.Position = UDim2.fromOffset(math.floor(hx), math.floor(hy))
+	UI.miniFrame.Visible = true; UI.histFrame.Visible = true
 end)
 
 onClick(UI.restoreBtn, function() if not S.closed then S.minimizedMode = false; UI.restoreBtn.Visible = false; UI.miniFrame.Visible = false; UI.histFrame.Visible = false; F.syncMenuH(); centerMain(); UI.frame.Visible = true end end)
@@ -1363,7 +1435,7 @@ onClick(UI.histBtn, function()
 		if not S.minimizedMode then
 			local mp, ms, vp = UI.frame.AbsolutePosition, UI.frame.AbsoluteSize, Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(C.refW, C.refH)
 			local x = (mp.X + ms.X + 8 + C.panelW > vp.X - 4) and math.max(4, mp.X - C.panelW - 8) or (mp.X + ms.X + 8)
-			UI.histFrame.Position = UDim2.fromOffset(math.floor(x), math.floor(mp.Y))
+			UI.histFrame.AnchorPoint = Vector2.new(0, 0); UI.histFrame.Position = UDim2.fromOffset(math.floor(x), math.floor(mp.Y))
 		end
 		F.refreshHist()
 	end
