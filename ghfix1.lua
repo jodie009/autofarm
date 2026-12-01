@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip FULL Mobile 960x540 (<=200 local, Clean + Fix Equip + Reward)...") end)
+pcall(function() print("[BUTO] Memulai skrip FULL Mobile 960x540 (<=200 local, Clean + Fix Equip + Reward + Perf)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -72,6 +72,10 @@ local S = {
 	durgaWatch = { lastAksi = nil, lastAksiDur = nil, lastDodge = 0 },
 	kumbaWatch = { model = nil, hum = nil, root = nil, lastAksi = nil, lastAksiDur = nil, lastCombo = 0, lastDodge = 0, hooked = setmetatable({}, { __mode = "k" }) },
 	batch = { locked = false, queue = {}, currentModel = nil },
+}
+
+local S_PERF = {
+	lastGuiScan = 0, cachedRemLbl = nil, lastUltSearch = 0, lastFullWorldScan = 0,
 }
 
 local M = {
@@ -322,11 +326,18 @@ end
 
 local function getRemEnemiesGui()
 	if not playerGui then return nil end
+	if S_PERF.cachedRemLbl and S_PERF.cachedRemLbl.Parent then
+		local v = parseRemGuiText(tostring(S_PERF.cachedRemLbl.Text or ""):gsub("<[^>]+>", ""):lower():gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+		if v ~= nil then return v end
+	end
+	local now = os.clock()
+	if (now - S_PERF.lastGuiScan) < 0.45 then return nil end
+	S_PERF.lastGuiScan = now
 	local function scan(root)
 		for _, d in ipairs(root:GetDescendants()) do
 			if d:IsA("TextLabel") or d:IsA("TextButton") then
 				local v = parseRemGuiText(tostring(d.Text or ""):gsub("<[^>]+>", ""):lower():gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
-				if v ~= nil then return v end
+				if v ~= nil then S_PERF.cachedRemLbl = d; return v end
 			end
 		end
 		return nil
@@ -1126,10 +1137,21 @@ end
 local function tryUlt()
 	if (isModeHijau()) or S.closed or not C.autoUlt or (os.clock() - S.lastUlt) < C.ultCd then return false end
 	S.lastUlt = os.clock(); local fired = pressKey(C.ultKey or Enum.KeyCode.R); tapPos(C.ultPos, true)
-	if not (S.cachedUltRemote and S.cachedUltRemote.Parent) then
+	local now = os.clock()
+	if not (S.cachedUltRemote and S.cachedUltRemote.Parent) and (now - S_PERF.lastUltSearch) >= 5.0 then
+		S_PERF.lastUltSearch = now
 		S.cachedUltRemote = nil
 		for _, r in ipairs({ ReplicatedStorage, player.Character, player:FindFirstChild("Backpack") }) do
-			if r then for _, d in ipairs(r:GetDescendants()) do if d:IsA("RemoteEvent") and (string.find(d.Name:lower(), "ult", 1, true) or string.find(d.Name:lower(), "ultimate", 1, true) or string.find(d.Name:lower(), "skill3", 1, true) or string.find(d.Name:lower(), "skill_3", 1, true)) then S.cachedUltRemote = d; break end end end
+			if r then
+				for _, d in ipairs(r:GetDescendants()) do
+					if d:IsA("RemoteEvent") then
+						local ln = d.Name:lower()
+						if string.find(ln, "ult", 1, true) or string.find(ln, "ultimate", 1, true) or string.find(ln, "skill3", 1, true) or string.find(ln, "skill_3", 1, true) then
+							S.cachedUltRemote = d; break
+						end
+					end
+				end
+			end
 			if S.cachedUltRemote then break end
 		end
 	end
@@ -1173,12 +1195,34 @@ local function findEnemyAnc(inst)
 	return nil
 end
 
-local function scanEnemies()
+local function scanEnemies(allowFullWorld)
+	local mf = Workspace:FindFirstChild("Musuh")
+	if mf then
+		for _, d in ipairs(mf:GetDescendants()) do
+			if d:IsA("Humanoid") and d.Health > 0 then
+				local m = (d.Parent and d.Parent:IsA("Model")) and d.Parent or findEnemyAnc(d)
+				if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
+					M.trackedHum[m] = d
+					if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
+				end
+			end
+		end
+		return
+	end
+	local now = os.clock()
+	if not allowFullWorld and (now - S_PERF.lastFullWorldScan) < math.max(6.0, (C.scanInterval or 3.0) * 2) then return end
+	S_PERF.lastFullWorldScan = now
+	local scanned = 0
 	for _, d in ipairs(Workspace:GetDescendants()) do
 		if d:IsA("Humanoid") and d.Health > 0 then
 			local m = (d.Parent and d.Parent:IsA("Model")) and d.Parent or findEnemyAnc(d)
-			if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then M.trackedHum[m] = d; if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end end
+			if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
+				M.trackedHum[m] = d
+				if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
+			end
 		end
+		scanned += 1
+		if scanned % 800 == 0 then task.wait() end
 	end
 end
 
@@ -1186,7 +1230,10 @@ local function getEnemies(force)
 	local now = os.clock()
 	if not force and (now - S.lastEnemyCache) < 0.35 and #M.enemyCache > 0 then return M.enemyCache end
 	S.lastEnemyCache = now
-	if S.running and (force or (now - S.lastFallbackScan) >= C.scanInterval) then S.lastFallbackScan = now; scanEnemies() end
+	if S.running and (force or (now - S.lastFallbackScan) >= C.scanInterval) then
+		S.lastFallbackScan = now
+		scanEnemies(force == true)
+	end
 	local list = {}
 	for m, h in pairs(M.trackedHum) do
 		if not m or not m.Parent or not h or not h.Parent or h.Health <= 0 or m == player.Character or isExcluded(m, h) then M.trackedHum[m] = nil
@@ -1325,9 +1372,9 @@ local function pruneBatch(pos)
 	S.batch.queue = alive; if not still then S.batch.currentModel = nil end; if #S.batch.queue == 0 then S.batch.locked = false; S.batch.currentModel = nil end
 end
 
-local function hasHigherHutanSalya(pos)
-	if not isModeHutan() or not C.prioPrabuSalya then return false end
-	for _, e in ipairs(getEnemies(true)) do if e.isPrabuSalya and validBatch(e, pos) and e.model ~= S.batch.currentModel then return true end end
+local function hasHigherHutanSalyaFromList(list, pos, curModel)
+	if not isModeHutan() or not C.prioPrabuSalya or not list then return false end
+	for _, e in ipairs(list) do if e.isPrabuSalya and validBatch(e, pos) and e.model ~= curModel then return true end end
 	return false
 end
 
@@ -1343,10 +1390,13 @@ local function farmStep(char, hrp, hum)
 	if S.lastHealth == nil then S.lastHealth = hum.Health end
 	local dodged, tool = tryDodge(hrp, hum), equipSlot1(char, hum)
 	if isModeHijau() then stepWp(hrp, tool, dodged); return end
-	local pos = hrp.Position; pruneBatch(pos); if hasHigherHutanSalya(pos) then resetBatch() end
+	local pos = hrp.Position; pruneBatch(pos)
+	local needScan = (not S.batch.locked and #S.batch.queue == 0) or (isModeHutan() and C.prioPrabuSalya)
+	local enemies = needScan and getEnemies(false) or M.enemyCache
+	if hasHigherHutanSalyaFromList(enemies, pos, S.batch.currentModel) then resetBatch() end
 	if not S.batch.locked and #S.batch.queue == 0 then
 		local cand = {}
-		for _, e in ipairs(getEnemies(true)) do
+		for _, e in ipairs(enemies) do
 			if validBatch(e, pos) then table.insert(cand, { model = e.model, hum = e.hum, root = e.root, dist = (pos - e.root.Position).Magnitude, isPrabuSalya = e.isPrabuSalya, isButoPrabuSalya = e.isButoPrabuSalya, isKumbakarna = e.isKumbakarna, isIndrajit = e.isIndrajit, isSrigala = e.isSrigala, isDurga = e.isDurga }) end
 		end
 		table.sort(cand, function(a, b)
@@ -1460,7 +1510,7 @@ onClick(UI.toggleBtn, function()
 	if S.running then
 		clearRespawnHold(); local idx = math.clamp(S.wp.savedIndex or S.wp.lastVisited or S.wp.index or 1, 1, #C.waypoints)
 		S.wp.index = idx; S.wp.savedIndex = idx; S.wp.lastVisited = idx; S.wp.clearedAt = nil; S.elapsed = 0; S.lastTick = os.clock()
-		resetBatch(); resetRuntime(); setFarmCollide(player.Character, true); scanEnemies()
+		resetBatch(); resetRuntime(); setFarmCollide(player.Character, true); scanEnemies(true)
 		local chInit, _, humInit = getChar()
 		if chInit and humInit then equipSlot1(chInit, humInit) end
 		UI.toggleBtn.Text = "Farm: ON"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 160, 75); F.renderStatus()
