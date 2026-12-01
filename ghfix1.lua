@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO] Memulai skrip FULL Mobile 960x540 (<=200 local, Semua Menu + Player Info)...") end)
+pcall(function() print("[BUTO] Memulai skrip FULL Mobile 960x540 (<=200 local, Clean + Fix Equip + Player Info)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -9,7 +9,6 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local _, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
-local _, VirtualUser = pcall(function() return game:GetService("VirtualUser") end)
 
 local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 15)
@@ -57,17 +56,15 @@ C.durgaPeakRadius = 85
 local S = {
 	mode = "tengah", running = false, closed = false, elapsed = 0, lastTick = nil,
 	statusLine = "Status: Idle", activeModel = nil, activePart = nil,
-	lastSlotKey = 0, lastUlt = 0, lastDodge = 0, lastHealth = nil, lockedSlot1 = nil,
+	lastSlotKey = 0, lastEquipTry = 0, lastUlt = 0, lastDodge = 0, lastHealth = nil, lockedSlot1 = nil,
 	lastExpandedModel = nil, lastEnemyCache = 0, lastFallbackScan = 0, cachedUltRemote = nil,
-	lastHbDodge = 0, selectedConfig = "Default", lastLocName = nil, lastLocLog = 0,
+	lastHbDodge = 0, selectedConfig = "Default",
 	pvpStatus = "UNKNOWN", prevPvpStatus = nil, pvpSource = "-", lastPvpLog = 0,
 	lastRewardText = "-", rewardHistory = {}, minimizedMode = false,
 	durgaDefeated = false, holdUntilSpawn = false, spawnResetDone = false,
 	chestClaimed = false, lastRewardStamp = 0, lastRewardNorm = "",
 	pendingReward = nil, pendingRewardObj = nil, pendingRewardToken = 0,
-	lastStagePoll = 0, cachedStage = nil, collisionDisabled = false,
-	fpsEnabled = false, orig = {}, fpsQueue = {}, fpsQueueIdx = 1, fpsWorkerRunning = false,
-	logPosLast = nil, logPosPrint = 0, logNoChar = false, logStageSig = nil, logStagePoll = 0,
+	collisionDisabled = false, fpsEnabled = false, orig = {}, fpsQueue = {}, fpsQueueIdx = 1, fpsWorkerRunning = false,
 	logDelaySig = nil, logDelayClock = 0, respawnWaitUntil = 0, respawnWaitReason = "", deadFlagged = false,
 	wp = { index = 1, savedIndex = 1, lastVisited = 1, clearedAt = nil, delayUntil = 0, delayReason = "", armedLast = false, lastEnemyModel = nil, lastEnemyHum = nil, lastSpawnResume = 0 },
 	srigala = { model = nil, hum = nil, resumeIndex = nil },
@@ -77,7 +74,7 @@ local S = {
 }
 
 local M = {
-	conn = {}, cfgConn = {}, charConn = {}, subCtrls = {}, expParts = {}, savedCollide = {},
+	conn = {}, charConn = {}, subCtrls = {}, expParts = {}, savedCollide = {},
 	enemyCache = {}, trackedHum = {}, fpsEffects = {}, fpsVeg = {}, fpsMats = {},
 	hookedReward = setmetatable({}, { __mode = "k" }), cfgs = { activeName = "Default", items = {} },
 }
@@ -302,29 +299,20 @@ local function trackLastEnemy(remGui, curModel, curHum)
 end
 
 local function tapPos(pos, allowBottom)
-	if S.closed then return end
+	if S.closed or not VIM then return end
 	local cam = Workspace.CurrentCamera
 	local vp = cam and cam.ViewportSize or Vector2.new(C.refW, C.refH)
 	local sx, sy = (vp.X > 0) and (vp.X / C.refW) or 1, (vp.Y > 0) and (vp.Y / C.refH) or 1
 	local maxY = allowBottom and math.max(120, vp.Y - 4) or math.max(120, math.min(vp.Y * 0.85, vp.Y - 30))
 	local tp = Vector2.new(math.clamp(pos.X * sx, 10, math.max(80, vp.X - 10)), math.clamp(pos.Y * sy, 20, maxY))
-	if VIM then pcall(function() VIM:SendMouseButtonEvent(tp.X, tp.Y, 0, true, game, 1); VIM:SendMouseButtonEvent(tp.X, tp.Y, 0, false, game, 1) end) end
-	if VirtualUser then pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton1(tp) end) end
+	pcall(function() VIM:SendMouseButtonEvent(tp.X, tp.Y, 0, true, game, 1); VIM:SendMouseButtonEvent(tp.X, tp.Y, 0, false, game, 1) end)
 end
 
 local function pressKey(kc)
-	if not kc then return false end
-	if VIM then
-		pcall(function() VIM:SendKeyEvent(true, kc, false, game) end)
-		task.delay(0.05, function() if VIM then pcall(function() VIM:SendKeyEvent(false, kc, false, game) end) end end)
-		return true
-	end
-	if VirtualUser then
-		pcall(function() VirtualUser:CaptureController(); VirtualUser:SetKeyDown("r") end)
-		task.delay(0.05, function() if VirtualUser then pcall(function() VirtualUser:SetKeyUp("r") end) end end)
-		return true
-	end
-	return false
+	if not kc or not VIM then return false end
+	pcall(function() VIM:SendKeyEvent(true, kc, false, game) end)
+	task.delay(0.05, function() if VIM then pcall(function() VIM:SendKeyEvent(false, kc, false, game) end) end end)
+	return true
 end
 
 local function triggerAttack(tool) if tool then pcall(function() tool:Activate() end) end; tapPos(C.kerisPos, true) end
@@ -559,7 +547,7 @@ local function resetOnSpawn()
 	clearDurgaHold()
 	S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
 	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil; S.kumbaWatch.lastAksi = nil; S.kumbaWatch.lastAksiDur = nil; S.kumbaWatch.lastCombo = 0
-	S.lastLocName = nil; resetRewardLock()
+	resetRewardLock()
 end
 
 local function parsePvp(v)
@@ -597,13 +585,6 @@ local function syncPvp(force)
 		if nearSpawn(hrp) or (st == "OFF" and (prev == "ON" or S.durgaDefeated)) then resetOnSpawn() end
 		F.renderStatus()
 	end
-end
-
-local function getLocName(hrp)
-	if not hrp or not hrp.Parent then return nil end
-	local a = player:GetAttribute("Location") or player:GetAttribute("Zone") or player:GetAttribute("Area")
-		or (player.Character and (player.Character:GetAttribute("Location") or player.Character:GetAttribute("Zone") or player.Character:GetAttribute("Area")))
-	return (type(a) == "string" and a ~= "") and a or nil
 end
 
 local function isInsideChestGui(obj)
@@ -837,7 +818,6 @@ end
 
 F.refreshCfgs = function()
 	if S.closed then return end
-	for _, c in ipairs(M.cfgConn) do pcall(function() c:Disconnect() end) end; table.clear(M.cfgConn)
 	for _, ch in ipairs(UI.cfgScroll:GetChildren()) do if ch:IsA("Frame") then ch:Destroy() end end
 	local names = {}; for k in pairs(M.cfgs.items) do table.insert(names, k) end; table.sort(names)
 	for i, nm in ipairs(names) do
@@ -889,47 +869,72 @@ local function antiFling(hrp, hum)
 	if hum and hum:GetState() == Enum.HumanoidStateType.FallingDown then hum:ChangeState(Enum.HumanoidStateType.Running) end
 end
 
-local function isBow(t)
+local function isBowTool(t)
 	if not t or not t:IsA("Tool") then return false end
+	if t:GetAttribute("PanahGrade") ~= nil or t:GetAttribute("PanahLuck") ~= nil then return true end
 	local n = t.Name:lower()
-	return string.find(n, "bow", 1, true) ~= nil or string.find(n, "panah", 1, true) ~= nil or string.find(n, "arrow", 1, true) ~= nil or string.find(n, "busur", 1, true) ~= nil
+	return string.find(n, "busur", 1, true) ~= nil or string.find(n, "bow", 1, true) ~= nil or string.find(n, "panah", 1, true) ~= nil or string.find(n, "arrow", 1, true) ~= nil
+end
+
+local function isCombatWeapon(t)
+	if not t or not t:IsA("Tool") or isBowTool(t) then return false end
+	return t:GetAttribute("CombatStyle") ~= nil or t:GetAttribute("PusakaPeran") ~= nil or t:GetAttribute("Pusakaperan") ~= nil or string.find(t.Name:lower(), "pedang", 1, true) ~= nil or string.find(t.Name:lower(), "keris", 1, true) ~= nil
 end
 
 local function equipSlot1(char, hum)
-	if not char or not hum or hum.Health <= 0 then return nil end
+	if not char or not char.Parent or not hum or hum.Health <= 0 then return nil end
 	local bp = player:FindFirstChild("Backpack")
-	for _, it in ipairs(char:GetChildren()) do if it:IsA("Tool") and isBow(it) and bp then pcall(function() it.Parent = bp end) end end
+	for _, it in ipairs(char:GetChildren()) do
+		if it:IsA("Tool") and isBowTool(it) and bp then pcall(function() it.Parent = bp end) end
+	end
 	local cur = char:FindFirstChildOfClass("Tool")
-	if cur and not isBow(cur) and (not S.lockedSlot1 or S.lockedSlot1 == "") then S.lockedSlot1 = cur.Name; if C.slot1Weapon == "" then C.slot1Weapon = cur.Name end end
-	local pool = {}
-	if bp then for _, it in ipairs(bp:GetChildren()) do if it:IsA("Tool") and not isBow(it) then table.insert(pool, it) end end end
-	for _, it in ipairs(char:GetChildren()) do if it:IsA("Tool") and not isBow(it) then table.insert(pool, it) end end
+	if cur and not isBowTool(cur) and (not S.lockedSlot1 or S.lockedSlot1 == "") then
+		S.lockedSlot1 = cur.Name
+		if C.slot1Weapon == "" then C.slot1Weapon = cur.Name end
+	end
+	local pool, fallback = {}, nil
+	if bp then
+		for _, it in ipairs(bp:GetChildren()) do
+			if it:IsA("Tool") and not isBowTool(it) then
+				if isCombatWeapon(it) then table.insert(pool, it) elseif not fallback then fallback = it end
+			end
+		end
+	end
+	for _, it in ipairs(char:GetChildren()) do
+		if it:IsA("Tool") and not isBowTool(it) then
+			if isCombatWeapon(it) then table.insert(pool, it) elseif not fallback then fallback = it end
+		end
+	end
 	local tgt, pref = nil, (S.lockedSlot1 and S.lockedSlot1 ~= "" and S.lockedSlot1) or C.slot1Weapon
 	if pref and pref ~= "" then
 		local pLow = pref:lower()
 		for _, t in ipairs(pool) do if t.Name == pref then tgt = t; break end end
 		if not tgt then for _, t in ipairs(pool) do if string.find(t.Name:lower(), pLow, 1, true) then tgt = t; break end end end
 	end
-	tgt = tgt or (cur and not isBow(cur) and cur) or pool[1]
+	if not tgt then
+		for _, t in ipairs(pool) do if string.find(t.Name:lower(), "wisanggeni", 1, true) then tgt = t; break end end
+	end
+	tgt = tgt or pool[1] or (cur and not isBowTool(cur) and cur) or fallback
 	if tgt then
 		S.lockedSlot1 = tgt.Name; C.slot1Weapon = tgt.Name
 		local equipped = char:FindFirstChildOfClass("Tool")
-		if equipped ~= tgt then
-			if equipped and equipped ~= tgt and bp and equipped.Parent == char then pcall(function() equipped.Parent = bp end) end
-			if bp and tgt.Parent ~= bp and tgt.Parent ~= char then pcall(function() tgt.Parent = bp end) end
-			pcall(function() hum:EquipTool(tgt) end)
+		if equipped ~= tgt or isBowTool(equipped) then
 			local now = os.clock()
-			if VIM and (now - S.lastSlotKey) >= 0.25 then
-				S.lastSlotKey = now
-				pcall(function() VIM:SendKeyEvent(true, Enum.KeyCode.One, false, game); VIM:SendKeyEvent(false, Enum.KeyCode.One, false, game) end)
+			if (now - S.lastEquipTry) >= 0.16 then
+				S.lastEquipTry = now
+				if equipped and equipped ~= tgt and bp and equipped.Parent == char then pcall(function() equipped.Parent = bp end) end
+				if bp and tgt.Parent == bp then pcall(function() hum:EquipTool(tgt) end) end
+				if char:FindFirstChildOfClass("Tool") ~= tgt and tgt.Parent ~= char then pcall(function() tgt.Parent = char end) end
+				if char:FindFirstChildOfClass("Tool") ~= tgt and VIM and (now - S.lastSlotKey) >= 0.2 then
+					S.lastSlotKey = now
+					pcall(function() VIM:SendKeyEvent(true, Enum.KeyCode.One, false, game); VIM:SendKeyEvent(false, Enum.KeyCode.One, false, game) end)
+				end
 			end
 		end
 		return char:FindFirstChildOfClass("Tool") or tgt
 	end
 	return cur
 end
-
-local function equipHutanWeapon(char, hum) return equipSlot1(char, hum) end
 
 local function targetRoot(m)
 	if not m then return nil end
@@ -1236,10 +1241,10 @@ local function farmStep(char, hrp, hum)
 	end
 	setFarmCollide(char, true); antiFling(hrp, hum)
 	local waitLeft, waitReason = getRespawnWaitLeft()
-	if waitLeft > 0 then local eqTool = (S.mode == "dungeon hutan") and equipHutanWeapon(char, hum) or equipSlot1(char, hum); setStatus(string.format("%s (%.1fd) | Tool: %s", waitReason, waitLeft, eqTool and eqTool.Name or "None")); return end
+	if waitLeft > 0 then local eqTool = equipSlot1(char, hum); setStatus(string.format("%s (%.1fd) | Tool: %s", waitReason, waitLeft, eqTool and eqTool.Name or "None")); return end
 	if handleSpawn(hrp, hum) then return end
 	if S.lastHealth == nil then S.lastHealth = hum.Health end
-	local dodged, tool = tryDodge(hrp, hum), (S.mode == "dungeon hutan") and equipHutanWeapon(char, hum) or equipSlot1(char, hum)
+	local dodged, tool = tryDodge(hrp, hum), equipSlot1(char, hum)
 	if S.mode == "dungeon hijau" then stepWp(hrp, tool, dodged); return end
 	local pos = hrp.Position; pruneBatch(pos); if hasHigherHutanSalya(pos) then resetBatch() end
 	if not S.batch.locked and #S.batch.queue == 0 then
@@ -1278,14 +1283,14 @@ local function hookChar(nc)
 	if humInit then table.insert(M.charConn, humInit.Died:Connect(function() if not S.closed and S.running then S.deadFlagged = true; beginRespawnEquipHold("Karakter mati -> Tunggu hidup & equip weapon", C.respawnEquipDelay) end end)) end
 	table.insert(M.charConn, nc.ChildAdded:Connect(function(ch)
 		if S.closed or not ch:IsA("Tool") then return end
-		if isBow(ch) and S.running then
+		if isBowTool(ch) and S.running then
 			task.defer(function()
 				local bp = player:FindFirstChild("Backpack")
 				if not S.closed and S.running and ch.Parent == nc and bp then pcall(function() ch.Parent = bp end) end
 				local h = nc:FindFirstChildOfClass("Humanoid")
-				if h and h.Health > 0 then if S.mode == "dungeon hutan" then equipHutanWeapon(nc, h) else equipSlot1(nc, h) end end
+				if h and h.Health > 0 then equipSlot1(nc, h) end
 			end)
-		elseif not isBow(ch) then S.lockedSlot1 = ch.Name; C.slot1Weapon = ch.Name end
+		elseif not isBowTool(ch) then S.lockedSlot1 = ch.Name; C.slot1Weapon = ch.Name end
 	end))
 end
 
@@ -1294,7 +1299,7 @@ local function switchMode(nm)
 	S.mode = nm; S.wp.clearedAt = nil; S.lastEnemyCache = 0; resetBatch(); syncTabs()
 	local ch, hrp, hum = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
-	if ch and hum then if S.mode == "dungeon hutan" then equipHutanWeapon(ch, hum) else equipSlot1(ch, hum) end end
+	if ch and hum then equipSlot1(ch, hum) end
 	if nearSpawn(hrp) or S.pvpStatus ~= "ON" then resetOnSpawn() end
 	setStatus(S.running and ("Pindah ke menu: " .. nm) or "Status: Idle")
 end
@@ -1321,7 +1326,7 @@ onClick(UI.closeBtn, function()
 	if S.closed then return end
 	tickDur(); clearRespawnHold(); resetBatch(); S.closed = true; S.running = false; S.activeModel = nil; S.activePart = nil; S.minimizedMode = false
 	setFarmCollide(player.Character, false); clearHb(); if S.fpsEnabled then F.applyFps(false) end
-	for _, lst in ipairs({ M.charConn, M.cfgConn, M.conn }) do for _, c in ipairs(lst) do pcall(function() c:Disconnect() end) end; table.clear(lst) end
+	for _, lst in ipairs({ M.charConn, M.conn }) do for _, c in ipairs(lst) do pcall(function() c:Disconnect() end) end; table.clear(lst) end
 	pcall(function() UI.gui:Destroy() end)
 end)
 
@@ -1358,7 +1363,7 @@ onClick(UI.toggleBtn, function()
 		S.wp.index = idx; S.wp.savedIndex = idx; S.wp.lastVisited = idx; S.wp.clearedAt = nil; S.elapsed = 0; S.lastTick = os.clock()
 		resetBatch(); resetRuntime(); setFarmCollide(player.Character, true); scanEnemies()
 		local chInit, _, humInit = getChar()
-		if chInit and humInit then if S.mode == "dungeon hutan" then equipHutanWeapon(chInit, humInit) else equipSlot1(chInit, humInit) end end
+		if chInit and humInit then equipSlot1(chInit, humInit) end
 		UI.toggleBtn.Text = "FARM: ON"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 160, 75); F.renderStatus()
 		task.spawn(function()
 			while S.running and not S.closed do
@@ -1391,7 +1396,15 @@ table.insert(M.conn, player.CharacterAdded:Connect(function(nc)
 			resetRuntime()
 			if S.running then
 				beginRespawnEquipHold("Karakter hidup -> Jeda equip weapon sebelum lawan", C.respawnEquipDelay)
-				if hum then task.delay(0.35, function() if not S.closed and S.running and nc.Parent and hum.Health > 0 then if S.mode == "dungeon hutan" then equipHutanWeapon(nc, hum) else equipSlot1(nc, hum) end end end) end
+				if hum then
+					for _ = 1, 5 do
+						task.wait(0.35)
+						if S.closed or not S.running or not nc.Parent or hum.Health <= 0 then break end
+						equipSlot1(nc, hum)
+						local curTool = nc:FindFirstChildOfClass("Tool")
+						if curTool and not isBowTool(curTool) then break end
+					end
+				end
 			end
 		end
 	end)
@@ -1417,11 +1430,15 @@ end))
 
 table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	if S.closed then return end; if S.running then tickDur() end; syncPvp(false)
-	local _, hrp, hum = getChar(); if not hrp or not hum or getRespawnWaitLeft() > 0 then return end
+	local char, hrp, hum = getChar(); if not hrp or not hum or getRespawnWaitLeft() > 0 then return end
 	if S.holdUntilSpawn and nearSpawn(hrp) then resetOnSpawn() end
-	if S.running then setFarmCollide(player.Character, true); antiFling(hrp, hum); if handleSpawn(hrp, hum) then return end end
+	if S.running then
+		setFarmCollide(player.Character, true); antiFling(hrp, hum)
+		local eq = char and char:FindFirstChildOfClass("Tool")
+		if not eq or isBowTool(eq) then equipSlot1(char, hum) end
+		if handleSpawn(hrp, hum) then return end
+	end
 	local now = os.clock()
-	if (now - S.lastLocLog) >= 2.0 then S.lastLocLog = now; local ln = getLocName(hrp); if ln and ln ~= S.lastLocName then S.lastLocName = ln end end
 	if not S.running then return end
 	if (now - S.lastHbDodge) >= 0.25 then S.lastHbDodge = now; tryDodge(hrp, hum) end
 	if S.activeModel and S.activeModel.Parent and S.activePart and S.activePart.Parent then
@@ -1436,64 +1453,10 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	else S.activeModel = nil; S.activePart = nil; updHeight(nil); hrp.Anchored = false end
 end))
 
-local function extractStage(raw)
-	if type(raw) ~= "string" then return nil end
-	local cl = raw:gsub("^%s+", ""):gsub("%s+$", "")
-	if cl == "" or string.find(cl:lower(), "level", 1, true) then return nil end
-	for _, p in ipairs({ "Stage", "Tingkat", "Tahap", "Wave" }) do
-		local m = string.match(cl, "[" .. p:sub(1, 1):lower() .. p:sub(1, 1):upper() .. "]" .. p:sub(2) .. "%s*[:#%-]?%s*[%w%s%-]+")
-		if m then return m:gsub("%s+$", "") end
-	end
-	return nil
-end
-
-local function logPos(force)
-	if S.closed then return end; local now = os.clock(); if not force and (now - S.logPosPrint) < 1.0 then return end
-	local _, hrp = getChar()
-	if not hrp then if not S.logNoChar then S.logNoChar = true; pcall(function() print("[BUTO][POS] Menunggu karakter...") end) end; return end
-	S.logNoChar = false; if not force and S.logPosLast and (hrp.Position - S.logPosLast).Magnitude < 2.0 then return end
-	S.logPosLast = hrp.Position; S.logPosPrint = now
-	pcall(function() print(string.format("[BUTO][POS] X: %.1f | Y: %.1f | Z: %.1f | WP: %d/%d", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, S.wp.index, #C.waypoints)) end)
-end
-
-local function detectStage()
-	local now = os.clock()
-	if (now - S.lastStagePoll) < 1.0 and S.cachedStage then return S.cachedStage.stage, S.cachedStage.src end
-	S.lastStagePoll = now
-	for _, obj in ipairs({ Workspace, player, player.Character }) do
-		if obj and typeof(obj) == "Instance" then
-			for k, v in pairs(obj:GetAttributes()) do
-				local al, vs = tostring(k):lower(), tostring(v)
-				if vs ~= "" and not string.find(al, "level", 1, true) and (string.find(al, "stage", 1, true) or string.find(al, "tingkat", 1, true) or string.find(al, "tahap", 1, true) or string.find(al, "wave", 1, true) or string.find(al, "zone", 1, true) or string.find(al, "area", 1, true) or string.find(al, "location", 1, true)) then
-					local pre = (string.find(al, "tingkat", 1, true) and "Tingkat ") or (string.find(al, "tahap", 1, true) and "Tahap ") or (string.find(al, "wave", 1, true) and "Wave ") or "Stage "
-					S.cachedStage = { stage = extractStage(vs) or (pre .. vs), src = "Attr:" .. obj.Name .. "." .. tostring(k) }; return S.cachedStage.stage, S.cachedStage.src
-				end
-			end
-		end
-	end
-	if playerGui then
-		for _, d in ipairs(playerGui:GetDescendants()) do
-			if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then local p = extractStage(d.Text); if p then S.cachedStage = { stage = p, src = "GUI:" .. d.Name }; return p, S.cachedStage.src end end
-		end
-	end
-	local lbl, src = S.durgaDefeated and "Tingkat Puncak (Gapura Bathari Durga)" or (S.mode == "dungeon hijau" and string.format("Stage Dungeon Hijau (Titik %d/%d)", S.wp.index, #C.waypoints) or (S.mode == "dungeon hutan" and "Stage Dungeon Hutan" or "Stage Area Tengah")), S.durgaDefeated and "Zona:Durga" or (S.mode == "dungeon hijau" and "Mode:DungeonHijau" or (S.mode == "dungeon hutan" and "Mode:DungeonHutan" or "Mode:Tengah"))
-	S.cachedStage = { stage = lbl, src = src }; return lbl, src
-end
-
-local function logStage(force)
-	if S.closed then return end; local now = os.clock(); if not force and (now - S.logStagePoll) < 1.0 then return end
-	S.logStagePoll = now; local stg, src = detectStage(); local rem = getRemEnemiesGui()
-	local sig = tostring(stg) .. "|" .. tostring(src) .. "|" .. tostring(rem) .. "|" .. tostring(S.durgaDefeated)
-	if force or sig ~= S.logStageSig then S.logStageSig = sig; pcall(function() print(string.format("[BUTO][STAGE] %s%s (%s) | DurgaKalah:%s", tostring(stg), rem and (" | Sisa Musuh: " .. tostring(rem)) or "", tostring(src), tostring(S.durgaDefeated))) end) end
-end
-
 task.spawn(scanEnemies)
 xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "tengah"; syncTabs(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
-	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain(); logPos(true); logStage(true)
-	local function onAttr() if not S.closed then S.cachedStage = nil; pcall(function() logStage(false) end) end end
-	table.insert(M.conn, Workspace.AttributeChanged:Connect(onAttr)); table.insert(M.conn, player.AttributeChanged:Connect(onAttr))
-	task.spawn(function() while not S.closed do logPos(false); logStage(false); task.wait(1.0) end end)
-	print("[BUTO] FULL Mobile 960x540 aktif (<=200 local, Semua Menu + Player Info)")
+	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
+	print("[BUTO] FULL Mobile 960x540 aktif (<=200 local, Clean + Fix Equip + Player Info)")
 end, function(err) warn("[BUTO] Init error: " .. tostring(err)) end)
