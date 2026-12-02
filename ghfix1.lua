@@ -22,7 +22,7 @@ local C = {
 	spawnRadius = 45, wpScanRadius = 300, wpArriveDist = 22, wpClearDelay = 2.5,
 	tpDelayDur = 11.5, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
 	defaultH = 9, savedH = 9, h = 9,
-	bogadentaH = 2, penyihirH = 8, indrajitH = 7, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
+	bogadentaH = 2, penyihirH = 8, indrajitH = 9, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
 	dynH = false, prioPrabuSalya = true, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
 	slot1Weapon = "", kerisPos = Vector2.new(575, 415), ultPos = Vector2.new(305, 405),
 	autoUlt = true, ultCd = 1.5, ultKey = Enum.KeyCode.R,
