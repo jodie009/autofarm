@@ -1433,8 +1433,51 @@ local function stepWp(hrp, tool, dodged)
 	local remGui = getRemEnemiesGui()
 	trackLastEnemy(remGui, S.activeModel, S.activeModel and (S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)))
 	if S.holdUntilSpawn or S.durgaDefeated then return end
+
+	local function findHijauWaveEnemy()
+		local scanR = math.max(C.wpScanRadius or 300, 650)
+		local m1, _, r1 = nearestEnemy(wpPos, scanR, false)
+		if m1 and r1 then
+			local h1 = m1:FindFirstChildOfClass("Humanoid") or m1:FindFirstChildWhichIsA("Humanoid", true)
+			if h1 and h1.Health > 0 then return m1, r1, h1 end
+		end
+		local m2, _, r2 = nearestEnemy(hrp.Position, scanR, false)
+		if m2 and r2 then
+			local h2 = m2:FindFirstChildOfClass("Humanoid") or m2:FindFirstChildWhichIsA("Humanoid", true)
+			if h2 and h2.Health > 0 then return m2, r2, h2 end
+		end
+		return nil, nil, nil
+	end
+
 	local dLeft, dReason = getTpDelayLeft()
-	if dLeft > 0 then S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); logTpDelay("HOLD", dLeft, dReason); setStatus(string.format("Titik %d/%d | %s -> Jeda TP %.1fd", S.wp.index, tot, dReason, dLeft)); return end
+	if dLeft > 0 then
+		if isModeHijau() then
+			if (os.clock() - (S.lastEnemyCache or 0)) >= 0.4 then
+				getEnemies(true)
+			end
+			local wakeM, wakeR, wakeH = findHijauWaveEnemy()
+			if wakeM and wakeR and wakeH and wakeH.Health > 0 then
+				S.wp.delayUntil = 0
+				S.wp.delayReason = ""
+				S.wp.clearedAt = nil
+				S.activeModel = wakeM
+				S.activePart = wakeR
+				if remGui == 1 or isDurga(wakeM) then
+					S.wp.armedLast = true
+					S.wp.lastEnemyModel = wakeM
+					S.wp.lastEnemyHum = wakeH
+				end
+				updHeight(wakeM)
+				expandHb(wakeM)
+				tpPos(hrp, wakeR.Position)
+				setStatus(string.format("[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s", S.wp.index, tot, wakeM.Name, (hrp.Position - wakeR.Position).Magnitude, tool and tool.Name or "None", C.h, dodged and " | DODGE" or ""))
+				triggerAttack(tool)
+				return
+			end
+		end
+		S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); logTpDelay("HOLD", dLeft, dReason); setStatus(string.format("Titik %d/%d | %s -> Jeda TP %.1fd", S.wp.index, tot, dReason, dLeft)); return
+	end
+
 	local em, er, eh = nil, nil, nil
 	if S.activeModel and S.activeModel.Parent and not isExcluded(S.activeModel) then
 		local ch, cr = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true), targetRoot(S.activeModel)
