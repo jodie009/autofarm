@@ -314,7 +314,7 @@ end
 local function isDurgaDefeatedCtx(hrp, model, remGui)
 	if getActiveDurga() then return false end
 	if isDurga(model) then return true end
-	return (S.wp.index >= #C.waypoints or (hrp and (hrp.Position - C.durgaPeakPos).Magnitude <= C.durgaPeakRadius)) and (remGui == nil or remGui <= 0)
+	return false
 end
 
 local function fmtHMS(sec)
@@ -1435,18 +1435,22 @@ local function stepWp(hrp, tool, dodged)
 	if S.holdUntilSpawn or S.durgaDefeated then return end
 
 	local function findHijauWaveEnemy()
-		local scanR = math.max(C.wpScanRadius or 300, 650)
+		local scanR = math.max(C.wpScanRadius or 300, 1200)
 		local m1, _, r1 = nearestEnemy(wpPos, scanR, false)
 		if m1 and r1 then
 			local h1 = m1:FindFirstChildOfClass("Humanoid") or m1:FindFirstChildWhichIsA("Humanoid", true)
 			if h1 and h1.Health > 0 then return m1, r1, h1 end
 		end
-		local m2, _, r2 = nearestEnemy(hrp.Position, scanR, false)
-		if m2 and r2 then
-			local h2 = m2:FindFirstChildOfClass("Humanoid") or m2:FindFirstChildWhichIsA("Humanoid", true)
-			if h2 and h2.Health > 0 then return m2, r2, h2 end
+		local bestM, bestR, bestH, bestD = nil, nil, nil, math.huge
+		for _, e in ipairs(getEnemies(false)) do
+			if e.model and e.model.Parent and e.root and e.root.Parent and e.hum and e.hum.Health > 0 then
+				local d = (e.root.Position - hrp.Position).Magnitude
+				if d < bestD then
+					bestD = d; bestM = e.model; bestR = e.root; bestH = e.hum
+				end
+			end
 		end
-		return nil, nil, nil
+		return bestM, bestR, bestH
 	end
 
 	local dLeft, dReason = getTpDelayLeft()
