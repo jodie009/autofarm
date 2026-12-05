@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Dungeon + PVP + Ult Hijau)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Dungeon + PVP Gate ON + Ult Hijau)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -98,6 +98,7 @@ end
 
 local function isModeHijau() return normMode(S.mode) == "Dungeon Hijau" end
 local function isModeHutan() return normMode(S.mode) == "Dungeon Hutan" end
+local function canAttackPvp() return S.pvpAttack == true and S.pvpStatus == "ON" end
 
 local function normName(model) return model.Name:lower():gsub("[%s_]+", " "):gsub("^%s+", ""):gsub("%s+$", "") end
 local function hasKw(low, list)
@@ -688,7 +689,9 @@ end
 F.renderStatus = function()
 	if S.closed then return end
 	tickDur()
-	local txt = string.format("Menu: %s\nPlayer: %s\nPVP: %s (Atk:%s)\nHadiah: %s\n%s\nDurasi: %s", normMode(S.mode), getPlayerCount(), tostring(S.pvpStatus or "UNKNOWN"), S.pvpAttack and "ON" or "OFF", tostring(S.lastRewardText or "-"), S.statusLine, fmtHMS(S.elapsed))
+	local pvpSt = tostring(S.pvpStatus or "UNKNOWN")
+	local atkTag = S.pvpAttack and (canAttackPvp() and "ON" or "WAIT") or "OFF"
+	local txt = string.format("Menu: %s\nPlayer: %s\nPVP: %s (Atk:%s)\nHadiah: %s\n%s\nDurasi: %s", normMode(S.mode), getPlayerCount(), pvpSt, atkTag, tostring(S.lastRewardText or "-"), S.statusLine, fmtHMS(S.elapsed))
 	if UI.infoLbl and UI.infoLbl.Parent then UI.infoLbl.Text = txt end
 	if UI.miniLbl and UI.miniLbl.Parent then UI.miniLbl.Text = txt end
 end
@@ -745,7 +748,7 @@ local function detectPvp()
 			end
 		end
 	end
-	return "UNKNOWN", "Workspace.PvP tidak ditemukan"
+	return "OFF", "Default:Workspace.PvP tidak aktif"
 end
 
 local function syncPvp(force)
@@ -755,6 +758,9 @@ local function syncPvp(force)
 	if force or st ~= S.pvpStatus or src ~= S.pvpSource then
 		local prev = S.pvpStatus
 		S.prevPvpStatus = prev; S.pvpStatus = st; S.pvpSource = src; S.lastPvpLog = now
+		if st ~= "ON" and S.activeModel and Players:GetPlayerFromCharacter(S.activeModel) then
+			S.activeModel = nil; S.activePart = nil
+		end
 		local _, hrp = getChar()
 		if nearSpawn(hrp) or (st == "OFF" and (prev == "ON" or S.durgaDefeated)) then resetOnSpawn() end
 		F.renderStatus()
@@ -1379,7 +1385,7 @@ local function getEnemies(force)
 end
 
 local function getNearestPvpPlayer(hrp)
-	if not S.pvpAttack or not hrp or not hrp.Parent or nearSpawn(hrp) then return nil, nil, nil end
+	if not canAttackPvp() or not hrp or not hrp.Parent or nearSpawn(hrp) then return nil, nil, nil end
 	local bestChar, bestRoot, bestHum, bestDist = nil, nil, nil, C.detectRadius
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= player and plr.Character and plr.Character.Parent then
@@ -1516,7 +1522,7 @@ local function stepWp(hrp, tool, dodged)
 	end
 
 	local em, er, eh = nil, nil, nil
-	if S.activeModel and S.activeModel.Parent and not isExcluded(S.activeModel) then
+	if S.activeModel and S.activeModel.Parent and not Players:GetPlayerFromCharacter(S.activeModel) and not isExcluded(S.activeModel) then
 		local ch, cr = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true), targetRoot(S.activeModel)
 		if ch and ch.Health > 0 and cr and cr.Parent and (hrp.Position - cr.Position).Magnitude <= 650 then em, er, eh = S.activeModel, cr, ch end
 	end
@@ -1586,7 +1592,7 @@ local function farmStep(char, hrp, hum)
 	if handleSpawn(hrp, hum) then return end
 	if S.lastHealth == nil then S.lastHealth = hum.Health end
 	local dodged, tool = tryDodge(hrp, hum), equipSlot1Guarded(char, hum)
-	if S.pvpAttack then
+	if canAttackPvp() then
 		local pvpChar, pvpRoot, pvpHum = getNearestPvpPlayer(hrp)
 		if pvpChar and pvpRoot and pvpHum and pvpHum.Health > 0 then
 			S.activeModel = pvpChar; S.activePart = pvpRoot
@@ -1596,6 +1602,8 @@ local function farmStep(char, hrp, hum)
 			triggerAttack(tool)
 			return
 		end
+	elseif S.activeModel and Players:GetPlayerFromCharacter(S.activeModel) then
+		S.activeModel = nil; S.activePart = nil
 	end
 	if isModeHijau() then stepWp(hrp, tool, dodged); return end
 	local pos = hrp.Position; pruneBatch(pos)
@@ -1669,7 +1677,11 @@ onClick(UI.pvpAtkBtn, function()
 	if S.closed then return end
 	S.pvpAttack = not S.pvpAttack
 	syncPvpAtkBtn()
-	setStatus(S.pvpAttack and "Serang Player (PVP): ON" or "Serang Player (PVP): OFF")
+	if S.pvpAttack then
+		setStatus(canAttackPvp() and "Serang Player (PVP): ON" or "Menu PVP ON (Menunggu status PVP: ON)")
+	else
+		setStatus("Serang Player (PVP): OFF")
+	end
 end)
 
 onClick(UI.dodgeTgl, function()
@@ -1829,6 +1841,10 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	if not S.running then return end
 	if (now - S.lastHbDodge) >= 0.25 then S.lastHbDodge = now; tryDodge(hrp, hum) end
 	if S.activeModel and S.activeModel.Parent and S.activePart and S.activePart.Parent then
+		if Players:GetPlayerFromCharacter(S.activeModel) and not canAttackPvp() then
+			S.activeModel = nil; S.activePart = nil; updHeight(nil); hrp.Anchored = false
+			return
+		end
 		local ah = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
 		if ah and ah.Health > 0 and (not isModeHutan() or isHutanTarget(S.activeModel)) then updHeight(S.activeModel); tpPos(hrp, S.activePart.Position)
 		else
@@ -1845,5 +1861,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); syncFeatureToggles(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Dungeon + PVP + Ult Hijau)")
+	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Dungeon + PVP Gate ON + Ult Hijau)")
 end, function(err) warn("[BUTO-PVP] Init error: " .. tostring(err)) end)
