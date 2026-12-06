@@ -808,7 +808,7 @@ local function saveWpProg()
 end
 
 local function resetOnSpawn()
-	clearDurgaHold()
+	S.durgaDefeated = false; S.holdUntilSpawn = false; S.durgaHoldEnd = 0; S.soloWaitingChest = false; S.lastDurgaModel = nil
 	S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
 	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil; S.kumbaWatch.lastAksi = nil; S.kumbaWatch.lastAksiDur = nil; S.kumbaWatch.lastCombo = 0
 	S.chestClaimed = false; S.pendingReward = nil; S.pendingRewardObj = nil; S.pendingRewardToken += 1
@@ -933,6 +933,38 @@ local function findRewardPair(obj)
 	return mult, detail
 end
 
+local function getDurgaHoldLeft()
+	if not S.holdUntilSpawn and not S.durgaDefeated then return 0 end
+	local now = os.clock()
+	if (S.durgaHoldEnd or 0) <= now then
+		S.durgaHoldEnd = now + (C.durgaHoldDur or 75.0)
+	end
+	return math.max(0, (S.durgaHoldEnd or now) - now)
+end
+
+local function startDurgaResetCountdown(hrp, msg)
+	if S.closed or nearSpawn(hrp) then return false end
+	local now = os.clock()
+	if not S.durgaDefeated or not S.holdUntilSpawn or (S.durgaHoldEnd or 0) <= now then
+		S.durgaHoldEnd = now + (C.durgaHoldDur or 75.0)
+	end
+	S.durgaDefeated = true
+	S.holdUntilSpawn = true
+	S.soloWaitingChest = false
+	S.activeModel = nil
+	S.activePart = nil
+	S.wp.clearedAt = nil
+	S.wp.delayUntil = 0
+	S.wp.delayReason = ""
+	S.wp.armedLast = false
+	S.wp.lastEnemyModel = nil
+	S.wp.lastEnemyHum = nil
+	if hrp and hrp.Parent then hrp.Anchored = false end
+	local left = getDurgaHoldLeft()
+	setStatus(msg or string.format("Bathari Durga kalah -> Reset dungeon ~%.0fs (No TP)", left))
+	return true
+end
+
 local function commitReward(finalTxt)
 	if S.chestClaimed or not finalTxt then return end
 	local l, now = finalTxt:lower(), os.clock()
@@ -943,7 +975,7 @@ local function commitReward(finalTxt)
 	if UI.histBtn and UI.histBtn.Parent then UI.histBtn.Text = string.format("History (%d)", #S.rewardHistory) end
 	if UI.histFrame.Visible then F.refreshHist() end
 	local _, hrp = getChar()
-	if S.soloWaitingChest or (isSoloDungeon() and (S.durgaDefeated or getActiveDurga() == nil)) then
+	if S.soloWaitingChest or (isSoloDungeon() and S.durgaDefeated) then
 		startDurgaResetCountdown(hrp, string.format("Chest diterima (Solo) -> Reset dungeon ~%.0fs (No TP)", C.durgaHoldDur))
 	end
 	F.renderStatus()
@@ -1475,7 +1507,10 @@ local function getEnemies(force)
 			local rt = targetRoot(m)
 			if rt then
 				local nl, dg = m.Name:lower(), isDurga(m)
-				if dg and h.Health > 0 then S.lastDurgaModel = m; clearDurgaHold() end
+				if dg and h.Health > 0 then
+					S.lastDurgaModel = m
+					S.durgaDefeated = false; S.holdUntilSpawn = false; S.durgaHoldEnd = 0; S.soloWaitingChest = false
+				end
 				if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
 				table.insert(list, { model = m, hum = h, root = rt, isDurga = dg, isPrabuSalya = isPrabuSalya(m), isButoPrabuSalya = isButoPrabuSalya(m), isKumbakarna = string.find(nl, "kumbakarna", 1, true) ~= nil, isIndrajit = string.find(nl, "indrajit", 1, true) ~= nil, isSrigala = isSrigala(m) or string.find(nl, "srigala seta", 1, true) ~= nil or string.find(nl, "serigala seta", 1, true) ~= nil })
 			end
@@ -1538,6 +1573,52 @@ local function nearestEnemy(center, rad, force)
 		end
 	end
 	return bm, bd, br
+end
+
+local function triggerDurgaDefeatedFlow(hrp, reason)
+	if S.closed or nearSpawn(hrp) then return false end
+	S.durgaDefeated = true
+	S.wp.armedLast = false
+	S.wp.lastEnemyModel = nil
+	S.wp.lastEnemyHum = nil
+	S.wp.delayUntil = 0
+	S.wp.delayReason = ""
+	S.wp.clearedAt = nil
+	if isSoloDungeon() then
+		if S.chestClaimed then
+			return startDurgaResetCountdown(hrp, string.format("Solo + Chest diterima -> Reset dungeon ~%.0fs (No TP)", C.durgaHoldDur))
+		else
+			S.soloWaitingChest = true
+			S.holdUntilSpawn = false
+			S.activeModel = nil
+			S.activePart = nil
+			if hrp and hrp.Parent then hrp.Anchored = false end
+			setStatus("Bathari Durga kalah (Solo) -> Tunggu hadiah chest untuk trigger reset 75s")
+			return true
+		end
+	else
+		S.soloWaitingChest = false
+		if canAttackPvp() then
+			S.holdUntilSpawn = false
+			setStatus("Bathari Durga kalah (Berdua) -> PVP dulu sebelum reset dungeon 75s")
+			return false
+		else
+			return startDurgaResetCountdown(hrp, string.format("Bathari Durga kalah (Berdua) -> Reset dungeon ~%.0fs", C.durgaHoldDur))
+		end
+	end
+end
+
+local function isDurgaDefeatedCtx(hrp, model, remGui)
+	if getActiveDurga() then return false end
+	if S.durgaDefeated or isDurga(model) or isDurga(S.lastDurgaModel) then return true end
+	if isModeHijau() and hrp and hrp.Parent then
+		local onPeak = (hrp.Position - C.durgaPeakPos).Magnitude <= (C.durgaPeakRadius or 140)
+		local atEndWp = (S.wp.index or 1) >= (#C.waypoints - 1)
+		if (onPeak or atEndWp) and (remGui == 0 or (S.wp.armedLast and remGui ~= 1)) then
+			return true
+		end
+	end
+	return false
 end
 
 local function checkDurgaPostLogic(hrp, tool, dodged)
@@ -1738,11 +1819,11 @@ local function farmStep(char, hrp, hum)
 	if handleSpawn(hrp, hum) then return end
 	if S.lastHealth == nil then S.lastHealth = hum.Health end
 	local dodged, tool = tryDodge(hrp, hum), equipSlot1Guarded(char, hum)
-	if canAttackPvp() and (not isModeHijau() or not S.durgaDefeated) then
+	if canAttackPvp() then
 		local pvpChar, pvpRoot, pvpHum = getNearestPvpPlayer(hrp)
 		if pvpChar and pvpRoot and pvpHum and pvpHum.Health > 0 then
 			S.activeModel = pvpChar; S.activePart = pvpRoot
-			updHeight(nil); expandHb(pvpChar); tpPos(hrp, pvpRoot.Position)
+			updHeight(nil); expandHb(pvpChar); tpPos(hrp, pvpRoot.Position, true)
 			local uf = tryUlt()
 			setStatus(string.format("[PVP ON] %s (%.0fm)\nTool: %s | Atas: %d%s%s", pvpChar.Name, (hrp.Position - pvpRoot.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
 			triggerAttack(tool)
