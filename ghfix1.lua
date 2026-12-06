@@ -20,7 +20,7 @@ local C = {
 	defMiniX = 10, defMiniY = 32, defHistX = 228, defHistY = 32,
 	spawnPos = Vector3.new(0.0, 204.5, 0.0), simaPos = Vector3.new(0.0, 400.0, 4200.0),
 	spawnRadius = 45, wpScanRadius = 300, wpArriveDist = 22, wpClearDelay = 2.5,
-	tpDelayDur = 11.5, durgaHoldDur = 75.0, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
+	tpDelayDur = 11.5, durgaHoldDur = 76.5, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
 	defaultH = 9, savedH = 9, h = 9,
 	bogadentaH = 2, penyihirH = 8, indrajitH = 9, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
 	dynH = false, prioPrabuSalya = true, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
@@ -104,7 +104,7 @@ local function isPostRewardLocked()
 	if not (S.chestClaimed or S.rewardHoldActive) then return false end
 	local now = os.clock()
 	if (S.durgaHoldEnd or 0) <= now then
-		S.durgaHoldEnd = now + (C.durgaHoldDur or 75.0)
+		S.durgaHoldEnd = now + (C.durgaHoldDur or 76.5)
 	end
 	return now < (S.durgaHoldEnd or 0)
 end
@@ -333,7 +333,7 @@ local function getDurgaHoldLeft()
 	if not S.holdUntilSpawn and not S.durgaDefeated and not S.rewardHoldActive then return 0 end
 	local now = os.clock()
 	if (S.durgaHoldEnd or 0) <= now then
-		S.durgaHoldEnd = now + (C.durgaHoldDur or 75.0)
+		S.durgaHoldEnd = now + (C.durgaHoldDur or 76.5)
 	end
 	return math.max(0, (S.durgaHoldEnd or now) - now)
 end
@@ -342,7 +342,7 @@ local function startDurgaResetCountdown(hrp, msg)
 	if S.closed then return false end
 	local now = os.clock()
 	if not S.durgaDefeated or not S.holdUntilSpawn or (S.durgaHoldEnd or 0) <= now then
-		S.durgaHoldEnd = now + (C.durgaHoldDur or 75.0)
+		S.durgaHoldEnd = now + (C.durgaHoldDur or 76.5)
 	end
 	S.durgaDefeated = true
 	S.holdUntilSpawn = true
@@ -936,7 +936,7 @@ local function commitReward(finalTxt)
 	local l, now = finalTxt:lower(), os.clock()
 	if l == S.lastRewardNorm and (now - S.lastRewardStamp) < 3.0 then return end
 	S.chestClaimed = true; S.rewardHoldActive = true; S.holdUntilSpawn = true; S.durgaDefeated = true; S.soloWaitingChest = false
-	S.durgaHoldEnd = now + (C.durgaHoldDur or 75.0)
+	S.durgaHoldEnd = now + (C.durgaHoldDur or 76.5)
 	S.lastRewardNorm = l; S.lastRewardStamp = now; S.lastRewardText = finalTxt; S.pendingReward = nil; S.pendingRewardObj = nil
 	table.insert(S.rewardHistory, { time = os.date("%H:%M:%S"), text = finalTxt })
 	if #S.rewardHistory > 50 then table.remove(S.rewardHistory, 1) end
