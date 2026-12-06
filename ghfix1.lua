@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Fixed PVP + Post-Reward No-WP-TP)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (System PVP Gate + Post-Reward No-WP-TP)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -61,7 +61,7 @@ local S = {
 	lastSlotKey = 0, lastEquipTry = 0, lastUlt = 0, lastDodge = 0, lastHealth = nil, lockedSlot1 = nil,
 	lastExpandedModel = nil, lastEnemyCache = 0, lastFallbackScan = 0, cachedUltRemote = nil,
 	lastHbDodge = 0, selectedConfig = "Default",
-	pvpStatus = "UNKNOWN", prevPvpStatus = nil, pvpSource = "-", lastPvpLog = 0,
+	pvpStatus = "OFF", prevPvpStatus = nil, pvpSource = "-", lastPvpLog = 0,
 	lastRewardText = "-", rewardHistory = {}, minimizedMode = false,
 	miniPos = Vector2.new(C.defMiniX, C.defMiniY), histPos = Vector2.new(C.defHistX, C.defHistY),
 	durgaDefeated = false, holdUntilSpawn = false, rewardHoldActive = false, durgaHoldEnd = 0, soloWaitingChest = false, spawnResetDone = false,
@@ -98,7 +98,8 @@ end
 
 local function isModeHijau() return normMode(S.mode) == "Dungeon Hijau" end
 local function isModeHutan() return normMode(S.mode) == "Dungeon Hutan" end
-local function canAttackPvp() return S.pvpAttack == true end
+local function canAttackPvp() return S.pvpAttack == true and S.pvpStatus == "ON" end
+
 local function isPostRewardLocked()
 	if not (S.chestClaimed or S.rewardHoldActive) then return false end
 	local now = os.clock()
@@ -776,7 +777,7 @@ end
 F.renderStatus = function()
 	if S.closed then return end
 	tickDur()
-	local pvpSt = S.pvpAttack and "ON" or tostring(S.pvpStatus or "OFF")
+	local pvpSt = tostring(S.pvpStatus or "OFF")
 	local atkTag = S.pvpAttack and "ON" or "OFF"
 	local txt = string.format("Menu: %s\nPlayer: %s\nPVP: %s (Atk:%s)\nHadiah: %s\n%s\nDurasi: %s", normMode(S.mode), getPlayerCount(), pvpSt, atkTag, tostring(S.lastRewardText or "-"), S.statusLine, fmtHMS(S.elapsed))
 	if UI.infoLbl and UI.infoLbl.Parent then UI.infoLbl.Text = txt end
@@ -826,7 +827,6 @@ local function parsePvp(v)
 end
 
 local function detectPvp()
-	if S.pvpAttack then return "ON", "Menu:PVP_ON" end
 	local wpPvp = Workspace:GetAttribute("PvP")
 	if wpPvp ~= nil then local p = parsePvp(wpPvp); if p then return p, "Attr:Workspace.PvP" end end
 	for _, cont in ipairs({ Workspace, player, player.Character, ReplicatedStorage }) do
@@ -1855,11 +1855,14 @@ onClick(UI.teleSimaBtn, function() teleToArenaSima() end)
 onClick(UI.pvpAtkBtn, function()
 	if S.closed then return end
 	S.pvpAttack = not S.pvpAttack
-	S.pvpStatus = S.pvpAttack and "ON" or "OFF"
 	syncPvpAtkBtn()
 	syncPvp(true)
 	if S.pvpAttack then
-		setStatus("Serang Player (PVP): ON")
+		if S.pvpStatus == "ON" then
+			setStatus("Serang Player (PVP): ON")
+		else
+			setStatus("Serang Player (PVP): ON (Menunggu status PVP sistem ON)")
+		end
 	else
 		if S.activeModel and Players:GetPlayerFromCharacter(S.activeModel) then
 			S.activeModel = nil; S.activePart = nil
@@ -2052,5 +2055,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); syncFeatureToggles(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Fixed PVP + Post-Reward No-WP-TP)")
+	print("[BUTO-PVP] FULL Mobile 960x540 aktif (System PVP Gate + Post-Reward No-WP-TP)")
 end, function(err) warn("[BUTO-PVP] Init error: " .. tostring(err)) end)
