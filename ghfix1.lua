@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (System PVP Gate + 76.5s Post-Reward Fix)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Strict PVP Button Gate + 76.5s Post-Reward Fix)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -98,7 +98,37 @@ end
 
 local function isModeHijau() return normMode(S.mode) == "Dungeon Hijau" end
 local function isModeHutan() return normMode(S.mode) == "Dungeon Hutan" end
-local function canAttackPvp() return S.pvpAttack == true and S.pvpStatus == "ON" end
+local function canAttackPvp() return (S.pvpAttack == true) and (S.pvpStatus == "ON") end
+
+local function isPlayerModel(m)
+	return m ~= nil and Players:GetPlayerFromCharacter(m) ~= nil
+end
+
+local function getChar()
+	local c = player.Character
+	if not c then return nil, nil, nil end
+	local hrp = c:FindFirstChild("HumanoidRootPart")
+	local hum = c:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum or hum.Health <= 0 then
+		if hrp and hrp.Parent then hrp.Anchored = false end
+		return nil, nil, nil
+	end
+	return c, hrp, hum
+end
+
+local function clearPvpTarget()
+	if isPlayerModel(S.activeModel) then
+		S.activeModel = nil
+		S.activePart = nil
+	end
+	if isPlayerModel(S.batch.currentModel) then
+		S.batch.currentModel = nil
+	end
+	local _, hrp = getChar()
+	if hrp and hrp.Parent then
+		hrp.Anchored = false
+	end
+end
 
 local function getPlayerCountNum()
 	local ok, list = pcall(function() return Players:GetPlayers() end)
@@ -140,18 +170,6 @@ local function isHutanTarget(model)
 end
 
 local function isHutanAllowed(e) return not isModeHutan() or (e and e.model and isHutanTarget(e.model) or false) end
-
-local function getChar()
-	local c = player.Character
-	if not c then return nil, nil, nil end
-	local hrp = c:FindFirstChild("HumanoidRootPart")
-	local hum = c:FindFirstChildOfClass("Humanoid")
-	if not hrp or not hum or hum.Health <= 0 then
-		if hrp and hrp.Parent then hrp.Anchored = false end
-		return nil, nil, nil
-	end
-	return c, hrp, hum
-end
 
 local function clearRespawnHold() S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
 
@@ -866,8 +884,8 @@ local function syncPvp(force)
 	if force or st ~= S.pvpStatus or src ~= S.pvpSource then
 		local prev = S.pvpStatus
 		S.prevPvpStatus = prev; S.pvpStatus = st; S.pvpSource = src; S.lastPvpLog = now
-		if not canAttackPvp() and S.activeModel and Players:GetPlayerFromCharacter(S.activeModel) then
-			S.activeModel = nil; S.activePart = nil
+		if not canAttackPvp() then
+			clearPvpTarget()
 		end
 		F.renderStatus()
 	end
@@ -1415,6 +1433,7 @@ end
 local function expandHb(m)
 	if S.closed or not C.expandHb then clearHb(); return end
 	if not m or not m.Parent then return end
+	if isPlayerModel(m) and not canAttackPvp() then clearHb(); return end
 	local rt = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("HumanoidRootPart", true)
 	if not rt or not rt:IsA("BasePart") or (S.lastExpandedModel == m and M.expParts[rt] ~= nil) then return end
 	if M.expParts[rt] == nil then M.expParts[rt] = rt.Size end
@@ -1423,7 +1442,7 @@ end
 
 local function updHeight(m)
 	local norm = math.clamp(tonumber(C.savedH) or C.defaultH, 1, 24); C.savedH = norm; local ov = nil
-	if m and m.Parent then
+	if m and m.Parent and not isPlayerModel(m) then
 		local h = m:FindFirstChildOfClass("Humanoid") or m:FindFirstChildWhichIsA("Humanoid", true)
 		if h and h.Health > 0 then
 			local n = m.Name:lower()
@@ -1566,6 +1585,7 @@ local function nearestEnemy(center, rad, force)
 end
 
 local function checkDurgaPostLogic(hrp, tool, dodged)
+	if not canAttackPvp() then clearPvpTarget() end
 	local remGui = getRemEnemiesGui()
 	if isPostRewardLocked() and ((remGui and remGui > 0) or (not isDurga(S.lastDurgaModel) and not getActiveDurga() and #getEnemies(false) > 0)) then
 		clearPostRewardLock()
@@ -1709,7 +1729,7 @@ local function stepWp(hrp, tool, dodged)
 	end
 
 	local em, er, eh = nil, nil, nil
-	if S.activeModel and S.activeModel.Parent and not Players:GetPlayerFromCharacter(S.activeModel) and not isExcluded(S.activeModel) then
+	if S.activeModel and S.activeModel.Parent and not isPlayerModel(S.activeModel) and not isExcluded(S.activeModel) then
 		local ch, cr = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true), targetRoot(S.activeModel)
 		if ch and ch.Health > 0 and cr and cr.Parent and (hrp.Position - cr.Position).Magnitude <= 650 then em, er, eh = S.activeModel, cr, ch end
 	end
@@ -1762,7 +1782,7 @@ local function clearActive()
 	updHeight(nil); setFarmCollide(char, false); clearHb()
 end
 
-local function validBatch(e, pos) return e and e.model and e.model.Parent and e.hum and e.hum.Parent and e.hum.Health > 0 and e.root and e.root.Parent and isHutanAllowed(e) and (not pos or (pos - e.root.Position).Magnitude <= C.detectRadius) end
+local function validBatch(e, pos) return e and e.model and e.model.Parent and not isPlayerModel(e.model) and e.hum and e.hum.Parent and e.hum.Health > 0 and e.root and e.root.Parent and isHutanAllowed(e) and (not pos or (pos - e.root.Position).Magnitude <= C.detectRadius) end
 local function resetBatch() S.batch.locked = false; S.batch.currentModel = nil; table.clear(S.batch.queue) end
 
 local function pruneBatch(pos)
@@ -1782,6 +1802,9 @@ local function farmStep(char, hrp, hum)
 		if S.running and not S.deadFlagged then S.deadFlagged = true; beginRespawnEquipHold("Karakter mati -> Tunggu hidup & equip weapon", C.respawnEquipDelay) end
 		resetBatch(); clearActive(); setStatus("Waiting character..."); return
 	end
+	if not canAttackPvp() then
+		clearPvpTarget()
+	end
 	setFarmCollide(char, true); antiFling(hrp, hum)
 	local waitLeft, waitReason = getRespawnWaitLeft()
 	if waitLeft > 0 then local eqTool = equipSlot1Guarded(char, hum); setStatus(string.format("%s (%.1fd) | Tool: %s", waitReason, waitLeft, eqTool and eqTool.Name or "None")); return end
@@ -1798,8 +1821,8 @@ local function farmStep(char, hrp, hum)
 			triggerAttack(tool)
 			return
 		end
-	elseif S.activeModel and Players:GetPlayerFromCharacter(S.activeModel) then
-		S.activeModel = nil; S.activePart = nil
+	else
+		clearPvpTarget()
 	end
 	if isPostRewardLocked() then
 		S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb()
@@ -1886,9 +1909,8 @@ onClick(UI.pvpAtkBtn, function()
 			setStatus("Serang Player (PVP): ON (Menunggu status PVP sistem ON)")
 		end
 	else
-		if S.activeModel and Players:GetPlayerFromCharacter(S.activeModel) then
-			S.activeModel = nil; S.activePart = nil
-		end
+		clearPvpTarget()
+		clearHb()
 		setStatus("Serang Player (PVP): OFF")
 	end
 end)
@@ -1910,7 +1932,7 @@ end)
 onClick(UI.hbTgl, function()
 	if S.closed then return end
 	C.expandHb = not C.expandHb
-	if not C.expandHb then clearHb() elseif S.activeModel then expandHb(S.activeModel) end
+	if not C.expandHb then clearHb() elseif S.activeModel and (not isPlayerModel(S.activeModel) or canAttackPvp()) then expandHb(S.activeModel) end
 	syncFeatureToggles()
 	setStatus(C.expandHb and "Expand Hitbox: ON" or "Expand Hitbox: OFF")
 end)
@@ -2044,6 +2066,9 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 		syncPvp(false)
 	end
 	local char, hrp, hum = getChar(); if not hrp or not hum or getRespawnWaitLeft() > 0 then return end
+	if not canAttackPvp() then
+		clearPvpTarget()
+	end
 	if (S.holdUntilSpawn or S.durgaDefeated or S.soloWaitingChest or S.rewardHoldActive) and nearSpawn(hrp) and not isPostRewardLocked() then resetOnSpawn() end
 	if S.running then
 		antiFling(hrp, hum)
@@ -2052,15 +2077,15 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	if not S.running then return end
 	if (now - S.lastHbDodge) >= 0.25 then S.lastHbDodge = now; tryDodge(hrp, hum) end
 	if S.activeModel and S.activeModel.Parent and S.activePart and S.activePart.Parent then
-		if Players:GetPlayerFromCharacter(S.activeModel) and not canAttackPvp() then
-			S.activeModel = nil; S.activePart = nil; updHeight(nil); hrp.Anchored = false
+		if isPlayerModel(S.activeModel) and not canAttackPvp() then
+			clearPvpTarget()
 			return
 		end
 		local ah = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
 		if ah and ah.Health > 0 and (not isModeHutan() or isHutanTarget(S.activeModel)) then
 			updHeight(S.activeModel)
-			if not isPostRewardLocked() or Players:GetPlayerFromCharacter(S.activeModel) ~= nil then
-				tpPos(hrp, S.activePart.Position, Players:GetPlayerFromCharacter(S.activeModel) ~= nil)
+			if not isPostRewardLocked() or (isPlayerModel(S.activeModel) and canAttackPvp()) then
+				tpPos(hrp, S.activePart.Position, isPlayerModel(S.activeModel) and canAttackPvp())
 			end
 		else
 			local remGui = getRemEnemiesGui()
@@ -2077,5 +2102,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); syncFeatureToggles(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO-PVP] FULL Mobile 960x540 aktif (System PVP Gate + 76.5s Post-Reward Fix)")
+	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Strict PVP Button Gate + 76.5s Post-Reward Fix)")
 end, function(err) warn("[BUTO-PVP] Init error: " .. tostring(err)) end)
