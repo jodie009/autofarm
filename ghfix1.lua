@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Dungeon + PVP Gate ON + Ult Hijau)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Dungeon + PVP Gate ON + Durga Hold 74s)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -20,7 +20,7 @@ local C = {
 	defMiniX = 10, defMiniY = 32, defHistX = 228, defHistY = 32,
 	spawnPos = Vector3.new(0.0, 204.5, 0.0), simaPos = Vector3.new(0.0, 400.0, 4200.0),
 	spawnRadius = 45, wpScanRadius = 300, wpArriveDist = 22, wpClearDelay = 2.5,
-	tpDelayDur = 11.5, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
+	tpDelayDur = 11.5, durgaHoldDur = 74.0, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
 	defaultH = 9, savedH = 9, h = 9,
 	bogadentaH = 2, penyihirH = 8, indrajitH = 9, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
 	dynH = false, prioPrabuSalya = true, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
@@ -53,18 +53,18 @@ local C = {
 	},
 }
 C.durgaPeakPos = C.waypoints[#C.waypoints]
-C.durgaPeakRadius = 85
+C.durgaPeakRadius = 140
 
 local S = {
 	mode = "Tengah", running = false, pvpAttack = false, closed = false, elapsed = 0, lastTick = nil,
-	statusLine = "Status: Idle", activeModel = nil, activePart = nil,
+	statusLine = "Status: Idle", activeModel = nil, activePart = nil, lastDurgaModel = nil,
 	lastSlotKey = 0, lastEquipTry = 0, lastUlt = 0, lastDodge = 0, lastHealth = nil, lockedSlot1 = nil,
 	lastExpandedModel = nil, lastEnemyCache = 0, lastFallbackScan = 0, cachedUltRemote = nil,
 	lastHbDodge = 0, selectedConfig = "Default",
 	pvpStatus = "UNKNOWN", prevPvpStatus = nil, pvpSource = "-", lastPvpLog = 0,
 	lastRewardText = "-", rewardHistory = {}, minimizedMode = false,
 	miniPos = Vector2.new(C.defMiniX, C.defMiniY), histPos = Vector2.new(C.defHistX, C.defHistY),
-	durgaDefeated = false, holdUntilSpawn = false, spawnResetDone = false,
+	durgaDefeated = false, holdUntilSpawn = false, durgaHoldEnd = 0, spawnResetDone = false,
 	chestClaimed = false, lastRewardStamp = 0, lastRewardNorm = "",
 	pendingReward = nil, pendingRewardObj = nil, pendingRewardToken = 0,
 	collisionDisabled = false, fpsEnabled = false, orig = {}, fpsQueue = {}, fpsQueueIdx = 1, fpsWorkerRunning = false,
@@ -296,30 +296,69 @@ local function getActiveDurga()
 		for _, ch in ipairs(mf:GetChildren()) do
 			if isDurga(ch) then
 				local h = ch:FindFirstChildOfClass("Humanoid") or ch:FindFirstChildWhichIsA("Humanoid", true)
-				if h and h.Health > 0 then return ch, h end
+				if h and h.Health > 0 then
+					S.lastDurgaModel = ch
+					return ch, h
+				end
 			end
 		end
 	end
 	for _, e in ipairs(M.enemyCache) do
-		if e.isDurga and e.model and e.model.Parent and e.hum and e.hum.Health > 0 then return e.model, e.hum end
+		if e.isDurga and e.model and e.model.Parent and e.hum and e.hum.Health > 0 then
+			S.lastDurgaModel = e.model
+			return e.model, e.hum
+		end
 	end
 	return nil, nil
 end
 
-local function clearDurgaHold() S.durgaDefeated = false; S.holdUntilSpawn = false end
+local function clearDurgaHold()
+	S.durgaDefeated = false
+	S.holdUntilSpawn = false
+	S.durgaHoldEnd = 0
+	S.lastDurgaModel = nil
+end
+
+local function getDurgaHoldLeft()
+	if not S.holdUntilSpawn and not S.durgaDefeated then return 0 end
+	local now = os.clock()
+	if (S.durgaHoldEnd or 0) <= now then
+		S.durgaHoldEnd = now + (C.durgaHoldDur or 74.0)
+	end
+	return math.max(0, (S.durgaHoldEnd or now) - now)
+end
 
 local function activateDurgaHold(hrp, msg)
 	if S.closed or nearSpawn(hrp) then return false end
-	S.durgaDefeated = true; S.holdUntilSpawn = true; S.activeModel = nil; S.activePart = nil
-	S.wp.clearedAt = nil; S.wp.delayUntil = 0; S.wp.delayReason = ""; S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
+	if not S.durgaDefeated or not S.holdUntilSpawn or (S.durgaHoldEnd or 0) <= os.clock() then
+		S.durgaHoldEnd = os.clock() + (C.durgaHoldDur or 74.0)
+	end
+	S.durgaDefeated = true
+	S.holdUntilSpawn = true
+	S.activeModel = nil
+	S.activePart = nil
+	S.wp.clearedAt = nil
+	S.wp.delayUntil = 0
+	S.wp.delayReason = ""
+	S.wp.armedLast = false
+	S.wp.lastEnemyModel = nil
+	S.wp.lastEnemyHum = nil
 	if hrp and hrp.Parent then hrp.Anchored = false end
-	setStatus(msg or "Bathari Durga kalah -> Hold TP waypoint sampai kembali ke spawn...")
+	local left = getDurgaHoldLeft()
+	setStatus(msg or string.format("Bathari Durga kalah -> Hold TP (Reset ~%.0fs)", left))
 	return true
 end
 
 local function isDurgaDefeatedCtx(hrp, model, remGui)
 	if getActiveDurga() then return false end
-	if isDurga(model) then return true end
+	if isDurga(model) or isDurga(S.lastDurgaModel) then return true end
+	if isModeHijau() and hrp and hrp.Parent then
+		local onPeak = (hrp.Position - C.durgaPeakPos).Magnitude <= (C.durgaPeakRadius or 140)
+		local atEndWp = (S.wp.index or 1) >= (#C.waypoints - 1)
+		if (onPeak or atEndWp) and (remGui == 0 or (S.wp.armedLast and remGui ~= 1)) then
+			return true
+		end
+	end
 	return false
 end
 
@@ -395,6 +434,9 @@ end
 
 local function trackLastEnemy(remGui, curModel, curHum)
 	if S.holdUntilSpawn or S.durgaDefeated then return end
+	if isDurga(curModel) and curModel and curModel.Parent then
+		S.lastDurgaModel = curModel
+	end
 	if remGui == 1 or isDurga(curModel) then
 		S.wp.armedLast = true
 		if curModel and curModel.Parent then
@@ -416,7 +458,7 @@ local function trackLastEnemy(remGui, curModel, curHum)
 		S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
 		local _, hrp = getChar()
 		if isDurgaDefeatedCtx(hrp, tm, remGui) then
-			activateDurgaHold(hrp, "Bathari Durga kalah -> Hold TP waypoint sampai kembali ke spawn..."); return
+			activateDurgaHold(hrp, string.format("Bathari Durga kalah -> Hold TP (~%.0fs reset)", C.durgaHoldDur)); return
 		end
 		startTpDelay(C.tpDelayDur, "Musuh terakhir kalah (GUI:" .. tostring(remGui) .. ")")
 	elseif remGui ~= nil and remGui > 1 then
@@ -443,6 +485,7 @@ end
 
 local function tpPos(hrp, pos)
 	if S.closed or not hrp or not hrp.Parent or typeof(pos) ~= "Vector3" or getRespawnWaitLeft() > 0 then return end
+	if S.holdUntilSpawn or S.durgaDefeated then return end
 	local hOff = tonumber(C.h) or 9
 	hrp.Anchored = false; hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
 	hrp.CFrame = CFrame.lookAt(pos + Vector3.new(0, hOff, 0), pos)
@@ -762,7 +805,7 @@ local function syncPvp(force)
 			S.activeModel = nil; S.activePart = nil
 		end
 		local _, hrp = getChar()
-		if nearSpawn(hrp) or (st == "OFF" and (prev == "ON" or S.durgaDefeated)) then resetOnSpawn() end
+		if nearSpawn(hrp) or (st == "OFF" and prev == "ON" and not S.holdUntilSpawn) then resetOnSpawn() end
 		F.renderStatus()
 	end
 end
@@ -1067,7 +1110,7 @@ local function handleSpawn(hrp, hum)
 			hrp.Anchored = false; hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
 			hrp.CFrame = CFrame.new(pos + Vector3.new(0, math.max(2, tonumber(C.h) or 9), 0))
 			hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
-			setStatus(string.format("%s -> TP waypoint aktif (Titik %d/%d)", wasDurga and "Kembali ke spawn setelah Durga kalah" or "Di titik spawn", idx, #C.waypoints))
+			setStatus(string.format("%s -> TP waypoint aktif (Titik %d/%d)", wasDurga and "Dungeon reset / kembali ke spawn" or "Di titik spawn", idx, #C.waypoints))
 			return true
 		end
 	end
@@ -1334,6 +1377,7 @@ local function scanEnemies(allowFullWorld)
 				local m = (d.Parent and d.Parent:IsA("Model")) and d.Parent or findEnemyAnc(d)
 				if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
 					M.trackedHum[m] = d
+					if isDurga(m) then S.lastDurgaModel = m end
 					if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
 				end
 			end
@@ -1349,6 +1393,7 @@ local function scanEnemies(allowFullWorld)
 			local m = (d.Parent and d.Parent:IsA("Model")) and d.Parent or findEnemyAnc(d)
 			if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
 				M.trackedHum[m] = d
+				if isDurga(m) then S.lastDurgaModel = m end
 				if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
 			end
 		end
@@ -1375,7 +1420,7 @@ local function getEnemies(force)
 			local rt = targetRoot(m)
 			if rt then
 				local nl, dg = m.Name:lower(), isDurga(m)
-				if dg and h.Health > 0 then clearDurgaHold() end
+				if dg and h.Health > 0 then S.lastDurgaModel = m; clearDurgaHold() end
 				if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
 				table.insert(list, { model = m, hum = h, root = rt, isDurga = dg, isPrabuSalya = isPrabuSalya(m), isButoPrabuSalya = isButoPrabuSalya(m), isKumbakarna = string.find(nl, "kumbakarna", 1, true) ~= nil, isIndrajit = string.find(nl, "indrajit", 1, true) ~= nil, isSrigala = isSrigala(m) or string.find(nl, "srigala seta", 1, true) ~= nil or string.find(nl, "serigala seta", 1, true) ~= nil })
 			end
@@ -1445,9 +1490,15 @@ local function stepWp(hrp, tool, dodged)
 	if S.wp.index < 1 or S.wp.index > tot then resetRoute(S.wp.savedIndex or 1, false) end
 	local wpPos = C.waypoints[S.wp.index]; if not wpPos then return end
 	S.wp.lastVisited = S.wp.index; S.wp.savedIndex = S.wp.index
-	if S.holdUntilSpawn and S.durgaDefeated then
-		if nearSpawn(hrp) then resetOnSpawn(); setStatus("Sudah di spawn -> TP waypoint aktif kembali.")
-		else S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); setStatus(string.format("Bathari Durga kalah -> Hold TP (Spawn: %.0fm)", (hrp.Position - C.spawnPos).Magnitude)) end
+	if S.holdUntilSpawn or S.durgaDefeated then
+		if nearSpawn(hrp) then
+			resetOnSpawn()
+			setStatus("Dungeon reset / sudah di spawn -> TP waypoint aktif kembali.")
+		else
+			local holdLeft = getDurgaHoldLeft()
+			S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb()
+			setStatus(string.format("Bathari Durga kalah -> Hold TP (Reset ~%.0fs)", holdLeft))
+		end
 		return
 	end
 	local sm, sh = findSrigala()
@@ -1470,7 +1521,11 @@ local function stepWp(hrp, tool, dodged)
 	end
 	local remGui = getRemEnemiesGui()
 	trackLastEnemy(remGui, S.activeModel, S.activeModel and (S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)))
-	if S.holdUntilSpawn or S.durgaDefeated then return end
+	if S.holdUntilSpawn or S.durgaDefeated then
+		local holdLeft = getDurgaHoldLeft()
+		setStatus(string.format("Bathari Durga kalah -> Hold TP (Reset ~%.0fs)", holdLeft))
+		return
+	end
 
 	local function findHijauWaveEnemy()
 		local scanR = math.max(C.wpScanRadius or 300, 1200)
@@ -1504,6 +1559,7 @@ local function stepWp(hrp, tool, dodged)
 				S.wp.clearedAt = nil
 				S.activeModel = wakeM
 				S.activePart = wakeR
+				if isDurga(wakeM) then S.lastDurgaModel = wakeM end
 				if remGui == 1 or isDurga(wakeM) then
 					S.wp.armedLast = true
 					S.wp.lastEnemyModel = wakeM
@@ -1533,6 +1589,7 @@ local function stepWp(hrp, tool, dodged)
 	end
 	if em and er and eh and eh.Health > 0 then
 		S.wp.clearedAt = nil; S.activeModel = em; S.activePart = er
+		if isDurga(em) then S.lastDurgaModel = em end
 		if remGui == 1 or isDurga(em) then S.wp.armedLast = true; S.wp.lastEnemyModel = em; S.wp.lastEnemyHum = eh end
 		updHeight(em); expandHb(em); tpPos(hrp, er.Position)
 		local uf = tryUlt()
@@ -1540,6 +1597,10 @@ local function stepWp(hrp, tool, dodged)
 		triggerAttack(tool); return
 	end
 	S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb()
+	if isDurgaDefeatedCtx(hrp, S.lastDurgaModel, remGui) then
+		activateDurgaHold(hrp, string.format("Bathari Durga kalah -> Hold TP (Reset ~%.0fs)", C.durgaHoldDur))
+		return
+	end
 	if (hrp.Position - wpPos).Magnitude > C.wpArriveDist then S.wp.clearedAt = nil; tpPos(hrp, wpPos); setStatus(string.format("TP Titik %d/%d", S.wp.index, tot)); return end
 	local now = os.clock(); S.wp.clearedAt = S.wp.clearedAt or now; local waited = now - S.wp.clearedAt
 	if waited < C.wpClearDelay then setStatus(string.format("Titik %d/%d bersih -> Lanjut %.1fd", S.wp.index, tot, math.max(0.1, C.wpClearDelay - waited))); return end
@@ -1555,7 +1616,7 @@ local function resetRuntime()
 	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil; S.kumbaWatch.lastAksi = nil; S.kumbaWatch.lastAksiDur = nil; S.kumbaWatch.lastCombo = 0
 	local _, hrp = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
-	if nearSpawn(hrp) or S.pvpStatus ~= "ON" then resetOnSpawn() end
+	if nearSpawn(hrp) then resetOnSpawn() end
 	S.lastEnemyCache = 0; S.lastFallbackScan = 0; updHeight(nil)
 end
 
@@ -1664,7 +1725,7 @@ local function switchMode(nm)
 	local ch, hrp, hum = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	if ch and hum then equipSlot1Guarded(ch, hum) end
-	if nearSpawn(hrp) or S.pvpStatus ~= "ON" then resetOnSpawn() end
+	if nearSpawn(hrp) then resetOnSpawn() end
 	setStatus(S.running and ("Pindah ke menu: " .. targetMode) or "Status: Idle")
 end
 
@@ -1812,13 +1873,15 @@ table.insert(M.conn, Workspace.DescendantAdded:Connect(function(d)
 	if d:IsA("Humanoid") then
 		local m = (d.Parent and d.Parent:IsA("Model")) and d.Parent or findEnemyAnc(d)
 		if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
-			M.trackedHum[m] = d; if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
+			M.trackedHum[m] = d; if isDurga(m) then S.lastDurgaModel = m end
+			if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
 			if isModeHutan() and C.prioPrabuSalya and isPrabuSalya(m) then S.lastEnemyCache = 0; resetBatch() end
 		end
 	elseif d:IsA("Model") and not Players:GetPlayerFromCharacter(d) then
 		local h = d:FindFirstChildOfClass("Humanoid")
 		if h and h.Health > 0 and not isExcluded(d, h) then
-			M.trackedHum[d] = h; if isKumbakarnaBoss(d) then hookKumbakarnaWatch(d) end
+			M.trackedHum[d] = h; if isDurga(d) then S.lastDurgaModel = d end
+			if isKumbakarnaBoss(d) then hookKumbakarnaWatch(d) end
 			if isModeHutan() and C.prioPrabuSalya and isPrabuSalya(d) then S.lastEnemyCache = 0; resetBatch() end
 		end
 	end
@@ -1849,7 +1912,8 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 		if ah and ah.Health > 0 and (not isModeHutan() or isHutanTarget(S.activeModel)) then updHeight(S.activeModel); tpPos(hrp, S.activePart.Position)
 		else
 			local remGui = getRemEnemiesGui()
-			if not S.spawnResetDone and isDurgaDefeatedCtx(hrp, S.activeModel, remGui) then activateDurgaHold(hrp, "Bathari Durga kalah -> Hold TP waypoint sampai kembali ke spawn...")
+			if not S.spawnResetDone and isDurgaDefeatedCtx(hrp, S.activeModel, remGui) then
+				activateDurgaHold(hrp, string.format("Bathari Durga kalah -> Hold TP (Reset ~%.0fs)", C.durgaHoldDur))
 			elseif isModeHijau() and S.wp.armedLast then startTpDelay(C.tpDelayDur, "Musuh terakhir (1) kalah") end
 			S.activeModel = nil; S.activePart = nil; S.lastEnemyCache = 0; updHeight(nil)
 		end
@@ -1861,5 +1925,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); syncFeatureToggles(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Dungeon + PVP Gate ON + Ult Hijau)")
+	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Dungeon + PVP Gate ON + Durga Hold 74s)")
 end, function(err) warn("[BUTO-PVP] Init error: " .. tostring(err)) end)
