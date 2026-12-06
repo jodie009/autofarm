@@ -784,14 +784,21 @@ end
 local function detectPvp()
 	local wpPvp = Workspace:GetAttribute("PvP")
 	if wpPvp ~= nil then local p = parsePvp(wpPvp); if p then return p, "Attr:Workspace.PvP" end end
-	for _, cont in ipairs({ Workspace, player, player.Character }) do
+	for _, cont in ipairs({ Workspace, player, player.Character, ReplicatedStorage }) do
 		if cont then
 			for k, v in pairs(cont:GetAttributes()) do
 				if string.find(tostring(k):lower(), "pvp", 1, true) then local p = parsePvp(v); if p then return p, "Attr:" .. cont.Name .. "." .. tostring(k) end end
 			end
+			for _, d in ipairs(cont:GetDescendants()) do
+				if (d:IsA("BoolValue") or d:IsA("StringValue") or d:IsA("IntValue") or d:IsA("NumberValue")) and string.find(d.Name:lower(), "pvp", 1, true) then
+					local p = parsePvp(d.Value)
+					if p then return p, "Val:" .. d.Name end
+				end
+			end
 		end
 	end
-	return "OFF", "Default:Workspace.PvP tidak aktif"
+	if S.pvpAttack then return "ON", "Menu:PVP_ON" end
+	return "OFF", "Default:PVP tidak aktif"
 end
 
 local function syncPvp(force)
@@ -1437,7 +1444,7 @@ local function getNearestPvpPlayer(hrp)
 			local ch = plr.Character
 			local pHum = ch:FindFirstChildOfClass("Humanoid")
 			local pRoot = targetRoot(ch)
-			if pHum and pHum.Health > 0 and pRoot and pRoot.Parent and not ch:FindFirstChildOfClass("ForceField") and not nearSpawn(pRoot) then
+			if pHum and pHum.Health > 0 and pRoot and pRoot.Parent and not nearSpawn(pRoot) then
 				local d = (pRoot.Position - hrp.Position).Magnitude
 				if d < bestDist then
 					bestDist = d; bestChar = ch; bestRoot = pRoot; bestHum = pHum
@@ -1738,6 +1745,7 @@ onClick(UI.pvpAtkBtn, function()
 	if S.closed then return end
 	S.pvpAttack = not S.pvpAttack
 	syncPvpAtkBtn()
+	syncPvp(true)
 	if S.pvpAttack then
 		setStatus(canAttackPvp() and "Serang Player (PVP): ON" or "Menu PVP ON (Menunggu status PVP: ON)")
 	else
