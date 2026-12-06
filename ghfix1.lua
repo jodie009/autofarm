@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Strict PVP Button Gate + 76.5s Post-Reward Fix)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Post-Durga 76s Reset Hold + Strict PVP Gate)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -20,7 +20,7 @@ local C = {
 	defMiniX = 10, defMiniY = 32, defHistX = 228, defHistY = 32,
 	spawnPos = Vector3.new(0.0, 204.5, 0.0), simaPos = Vector3.new(0.0, 400.0, 4200.0),
 	spawnRadius = 45, wpScanRadius = 300, wpArriveDist = 22, wpClearDelay = 2.5,
-	tpDelayDur = 11.5, durgaHoldDur = 76.5, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
+	tpDelayDur = 11.5, durgaHoldDur = 76.0, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
 	defaultH = 9, savedH = 9, h = 9,
 	bogadentaH = 2, penyihirH = 8, indrajitH = 9, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
 	dynH = false, prioPrabuSalya = true, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
@@ -349,17 +349,21 @@ local function clearPostRewardLock()
 	S.pendingRewardObj = nil
 end
 
+local function isWaitingDungeonReset()
+	return S.holdUntilSpawn == true or S.rewardHoldActive == true or S.soloWaitingChest == true
+end
+
 local function getDurgaHoldLeft()
-	if not S.holdUntilSpawn and not S.durgaDefeated and not S.rewardHoldActive then return 0 end
+	if not isWaitingDungeonReset() and not S.durgaDefeated then return 0 end
 	local now = os.clock()
 	if (S.durgaHoldEnd or 0) <= now then
-		S.durgaHoldEnd = now + (C.durgaHoldDur or 76.5)
+		S.durgaHoldEnd = now + (C.durgaHoldDur or 76.0)
 	end
 	return math.max(0, (S.durgaHoldEnd or now) - now)
 end
 
 local function isPostRewardLocked()
-	if not (S.chestClaimed or S.rewardHoldActive) then return false end
+	if not isWaitingDungeonReset() then return false end
 	local now = os.clock()
 	if (S.durgaHoldEnd or 0) <= now then
 		clearPostRewardLock()
@@ -371,8 +375,8 @@ end
 local function startDurgaResetCountdown(hrp, msg)
 	if S.closed then return false end
 	local now = os.clock()
-	if not S.durgaDefeated or not S.holdUntilSpawn or (S.durgaHoldEnd or 0) <= now then
-		S.durgaHoldEnd = now + (C.durgaHoldDur or 76.5)
+	if not S.holdUntilSpawn or not S.rewardHoldActive or (S.durgaHoldEnd or 0) <= now then
+		S.durgaHoldEnd = now + (C.durgaHoldDur or 76.0)
 	end
 	S.durgaDefeated = true
 	S.holdUntilSpawn = true
@@ -388,7 +392,7 @@ local function startDurgaResetCountdown(hrp, msg)
 	S.wp.lastEnemyHum = nil
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	local left = getDurgaHoldLeft()
-	setStatus(msg or string.format("Hadiah diterima -> Reset dungeon ~%.1fs (No WP TP)", left))
+	setStatus(msg or string.format("Tunggu reset dungeon ~%.1fs -> Auto TP Spawn (No WP)", left))
 	return true
 end
 
@@ -402,24 +406,29 @@ local function triggerDurgaDefeatedFlow(hrp, reason)
 	S.wp.delayReason = ""
 	S.wp.clearedAt = nil
 	if S.chestClaimed then
-		return startDurgaResetCountdown(hrp, string.format("Hadiah diterima -> Reset dungeon ~%.1fs (No WP TP)", C.durgaHoldDur))
+		return startDurgaResetCountdown(hrp, string.format("Hadiah diterima -> Tunggu reset ~%.1fs ke spawn (No WP)", C.durgaHoldDur))
 	end
 	if isSoloDungeon() then
 		S.soloWaitingChest = true
 		S.holdUntilSpawn = false
+		S.rewardHoldActive = false
+		if (S.durgaHoldEnd or 0) <= os.clock() then
+			S.durgaHoldEnd = os.clock() + (C.durgaHoldDur or 76.0)
+		end
 		S.activeModel = nil
 		S.activePart = nil
 		if hrp and hrp.Parent then hrp.Anchored = false end
-		setStatus("Bathari Durga kalah -> Tunggu hadiah chest untuk trigger reset 76.5s")
+		setStatus("Bathari Durga kalah (Solo) -> Tunggu hadiah chest (No WP)")
 		return true
 	else
 		S.soloWaitingChest = false
 		if canAttackPvp() then
 			S.holdUntilSpawn = false
-			setStatus("Bathari Durga kalah -> PVP dulu sebelum reset dungeon 76.5s")
+			S.rewardHoldActive = false
+			setStatus("Bathari Durga kalah (Group/Duo) -> PVP dulu sebelum reset ~76s")
 			return false
 		else
-			return startDurgaResetCountdown(hrp, string.format("Bathari Durga kalah -> Reset dungeon ~%.1fs (No WP TP)", C.durgaHoldDur))
+			return startDurgaResetCountdown(hrp, string.format("Bathari Durga kalah -> Tunggu reset ~%.1fs ke spawn (No WP)", C.durgaHoldDur))
 		end
 	end
 end
@@ -428,7 +437,7 @@ local function isDurgaDefeatedCtx(hrp, model, remGui)
 	if getActiveDurga() then return false end
 	local sawDurga = isDurga(model) or isDurga(S.lastDurgaModel)
 	if not sawDurga then return false end
-	if S.durgaDefeated or S.chestClaimed then return true end
+	if S.durgaDefeated or S.chestClaimed or isWaitingDungeonReset() then return true end
 	if isModeHijau() and hrp and hrp.Parent then
 		local onPeak = (hrp.Position - C.durgaPeakPos).Magnitude <= (C.durgaPeakRadius or 140)
 		if onPeak and (remGui == 0 or S.wp.armedLast) then
@@ -490,7 +499,7 @@ local function logTpDelay(tag, left, reason)
 end
 
 local function startTpDelay(dur, reason)
-	if S.holdUntilSpawn or S.durgaDefeated or S.soloWaitingChest or S.chestClaimed or S.rewardHoldActive or S.srigala.model ~= nil or S.srigala.resumeIndex ~= nil then return end
+	if isWaitingDungeonReset() or S.durgaDefeated or S.chestClaimed or S.srigala.model ~= nil or S.srigala.resumeIndex ~= nil then return end
 	S.wp.delayUntil = os.clock() + math.max(1, tonumber(dur) or C.tpDelayDur)
 	S.wp.delayReason = tostring(reason or "Musuh terakhir kalah")
 	S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
@@ -498,7 +507,7 @@ local function startTpDelay(dur, reason)
 end
 
 local function getTpDelayLeft()
-	if S.holdUntilSpawn or S.durgaDefeated or S.soloWaitingChest or S.chestClaimed or S.rewardHoldActive or S.srigala.model ~= nil or S.srigala.resumeIndex ~= nil then
+	if isWaitingDungeonReset() or S.durgaDefeated or S.chestClaimed or S.srigala.model ~= nil or S.srigala.resumeIndex ~= nil then
 		S.wp.delayUntil = 0; S.wp.delayReason = ""; return 0, ""
 	end
 	local left = (S.wp.delayUntil or 0) - os.clock()
@@ -508,7 +517,7 @@ local function getTpDelayLeft()
 end
 
 local function trackLastEnemy(remGui, curModel, curHum)
-	if S.holdUntilSpawn or S.durgaDefeated or S.chestClaimed or S.rewardHoldActive then return end
+	if isWaitingDungeonReset() or S.durgaDefeated or S.chestClaimed then return end
 	if isDurga(curModel) and curModel and curModel.Parent then
 		S.lastDurgaModel = curModel
 	end
@@ -561,7 +570,7 @@ end
 local function tpPos(hrp, pos, allowAfterDurga)
 	if S.closed or not hrp or not hrp.Parent or typeof(pos) ~= "Vector3" or getRespawnWaitLeft() > 0 then return end
 	if isPostRewardLocked() and not allowAfterDurga then return end
-	if (S.holdUntilSpawn or S.soloWaitingChest or S.durgaDefeated) and not allowAfterDurga then return end
+	if (isWaitingDungeonReset() or S.durgaDefeated) and not allowAfterDurga then return end
 	local hOff = tonumber(C.h) or 9
 	hrp.Anchored = false; hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
 	hrp.CFrame = CFrame.lookAt(pos + Vector3.new(0, hOff, 0), pos)
@@ -966,31 +975,31 @@ end
 
 local function commitReward(finalTxt)
 	if S.chestClaimed or not finalTxt then return end
-	if not isDurga(S.lastDurgaModel) and not getActiveDurga() then return end
+	if not isDurga(S.lastDurgaModel) and not getActiveDurga() and not S.durgaDefeated then return end
 	local l, now = finalTxt:lower(), os.clock()
 	if l == S.lastRewardNorm and (now - S.lastRewardStamp) < 3.0 then return end
 	S.chestClaimed = true; S.rewardHoldActive = true; S.holdUntilSpawn = true; S.durgaDefeated = true; S.soloWaitingChest = false
-	S.durgaHoldEnd = now + (C.durgaHoldDur or 76.5)
+	S.durgaHoldEnd = now + (C.durgaHoldDur or 76.0)
 	S.lastRewardNorm = l; S.lastRewardStamp = now; S.lastRewardText = finalTxt; S.pendingReward = nil; S.pendingRewardObj = nil
 	table.insert(S.rewardHistory, { time = os.date("%H:%M:%S"), text = finalTxt })
 	if #S.rewardHistory > 50 then table.remove(S.rewardHistory, 1) end
 	if UI.histBtn and UI.histBtn.Parent then UI.histBtn.Text = string.format("History (%d)", #S.rewardHistory) end
 	if UI.histFrame.Visible then F.refreshHist() end
 	local _, hrp = getChar()
-	startDurgaResetCountdown(hrp, string.format("Hadiah diterima -> Reset dungeon ~%.1fs (No WP TP)", C.durgaHoldDur))
+	startDurgaResetCountdown(hrp, string.format("Hadiah diterima -> Tunggu reset ~%.1fs ke spawn (No WP)", C.durgaHoldDur))
 	F.renderStatus()
 end
 
 local function queueReward(rawTxt, srcObj)
 	if S.chestClaimed then return end
-	if not isDurga(S.lastDurgaModel) and not getActiveDurga() then return end
+	if not isDurga(S.lastDurgaModel) and not getActiveDurga() and not S.durgaDefeated then return end
 	local ex, complete = parseRewardText(rawTxt)
 	if not ex then return end
 	S.pendingReward = ex; S.pendingRewardObj = srcObj; S.pendingRewardToken += 1
 	local tok = S.pendingRewardToken
 	task.delay(1.0, function()
 		if S.closed or S.chestClaimed or tok ~= S.pendingRewardToken then return end
-		if not isDurga(S.lastDurgaModel) and not getActiveDurga() then return end
+		if not isDurga(S.lastDurgaModel) and not getActiveDurga() and not S.durgaDefeated then return end
 		local base = S.pendingReward
 		local mult, detail = findRewardPair(S.pendingRewardObj)
 		if base == "Putaran Peran" and not complete then base = mult and string.format("Putaran Peran %sx", mult) or "Putaran Peran 1x"
@@ -1189,10 +1198,11 @@ local function handleSpawn(hrp, hum)
 	local now = os.clock()
 	if (now - S.wp.lastSpawnResume) < C.spawnResumeCd then return true end
 	S.wp.lastSpawnResume = now
-	if isPostRewardLocked() then
-		local left = getDurgaHoldLeft()
-		setStatus(string.format("Hadiah diterima -> Tunggu reset dungeon ~%.1fs (No WP TP)", left))
-		return true
+	if isWaitingDungeonReset() then
+		clearPostRewardLock()
+		S.spawnResetDone = true
+		setStatus("Tiba di titik spawn -> Reset selesai, lanjut normal.")
+		return false
 	end
 	resetOnSpawn(); S.spawnResetDone = true
 	if isModeHijau() then
@@ -1516,7 +1526,7 @@ local function getEnemies(force)
 				local nl, dg = m.Name:lower(), isDurga(m)
 				if dg and h.Health > 0 then
 					S.lastDurgaModel = m
-					if not S.chestClaimed then
+					if not S.chestClaimed and not isWaitingDungeonReset() then
 						clearPostRewardLock()
 					end
 				end
@@ -1586,47 +1596,31 @@ end
 
 local function checkDurgaPostLogic(hrp, tool, dodged)
 	if not canAttackPvp() then clearPvpTarget() end
-	local remGui = getRemEnemiesGui()
-	if isPostRewardLocked() and ((remGui and remGui > 0) or (not isDurga(S.lastDurgaModel) and not getActiveDurga() and #getEnemies(false) > 0)) then
+	if nearSpawn(hrp) and isWaitingDungeonReset() then
 		clearPostRewardLock()
-	end
-	if not isPostRewardLocked() and not S.durgaDefeated and not S.holdUntilSpawn and not S.soloWaitingChest then
+		S.spawnResetDone = true
+		setStatus("Sudah di titik spawn -> Reset selesai, lanjut normal.")
 		return false
 	end
-	if isPostRewardLocked() then
-		if canAttackPvp() then
-			local pvpChar, pvpRoot, pvpHum = getNearestPvpPlayer(hrp)
-			if pvpChar and pvpRoot and pvpHum and pvpHum.Health > 0 then
-				S.activeModel = pvpChar; S.activePart = pvpRoot
-				updHeight(nil); expandHb(pvpChar); tpPos(hrp, pvpRoot.Position, true)
-				local uf = tryUlt()
-				setStatus(string.format("[Hadiah -> PVP] %s (%.0fm)\nTool: %s%s%s", pvpChar.Name, (hrp.Position - pvpRoot.Position).Magnitude, tool and tool.Name or "None", uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
-				triggerAttack(tool)
-				return true
-			end
-		end
-		local left = getDurgaHoldLeft()
-		S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb()
-		setStatus(string.format("Hadiah diterima -> Reset dungeon ~%.1fs (No WP TP)", left))
-		return true
-	end
-	if nearSpawn(hrp) then
-		resetOnSpawn()
-		setStatus("Dungeon reset / sudah di spawn -> Lanjut normal.")
+	if not isWaitingDungeonReset() and not S.durgaDefeated then
 		return false
 	end
 	if isSoloDungeon() then
-		if S.chestClaimed or S.holdUntilSpawn then
-			local left = getDurgaHoldLeft()
+		if S.chestClaimed or S.holdUntilSpawn or S.rewardHoldActive then
 			S.soloWaitingChest = false
 			S.holdUntilSpawn = true
+			S.rewardHoldActive = true
+			if (S.durgaHoldEnd or 0) <= os.clock() then
+				S.durgaHoldEnd = os.clock() + (C.durgaHoldDur or 76.0)
+			end
+			local left = getDurgaHoldLeft()
 			S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb()
-			setStatus(string.format("Solo + Chest diterima -> Reset dungeon ~%.1fs (No WP TP)", left))
+			setStatus(string.format("Solo + Hadiah -> Tunggu reset ~%.1fs ke spawn (No WP)", left))
 			return true
 		else
 			S.soloWaitingChest = true
 			S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb()
-			setStatus("Bathari Durga kalah (Solo) -> Tunggu chest untuk trigger reset 76.5s")
+			setStatus("Bathari Durga kalah (Solo) -> Tunggu hadiah chest (No WP)")
 			return true
 		end
 	else
@@ -1642,16 +1636,21 @@ local function checkDurgaPostLogic(hrp, tool, dodged)
 				return true
 			end
 		end
-		local left = getDurgaHoldLeft()
 		S.holdUntilSpawn = true
+		S.rewardHoldActive = true
+		if (S.durgaHoldEnd or 0) <= os.clock() then
+			S.durgaHoldEnd = os.clock() + (C.durgaHoldDur or 76.0)
+		end
+		local left = getDurgaHoldLeft()
 		S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb()
-		setStatus(string.format("Durga kalah (Berdua) -> Tunggu reset dungeon ~%.1fs (No WP TP)", left))
+		setStatus(string.format("Durga kalah & PVP selesai -> Tunggu reset ~%.1fs ke spawn (No WP)", left))
 		return true
 	end
 end
 
 local function stepWp(hrp, tool, dodged)
 	if checkDurgaPostLogic(hrp, tool, dodged) then return end
+	if isWaitingDungeonReset() or S.durgaDefeated then return end
 	local tot = #C.waypoints
 	if S.wp.index < 1 or S.wp.index > tot then resetRoute(S.wp.savedIndex or 1, false) end
 	local wpPos = C.waypoints[S.wp.index]; if not wpPos then return end
@@ -1677,6 +1676,7 @@ local function stepWp(hrp, tool, dodged)
 	local remGui = getRemEnemiesGui()
 	trackLastEnemy(remGui, S.activeModel, S.activeModel and (S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)))
 	if checkDurgaPostLogic(hrp, tool, dodged) then return end
+	if isWaitingDungeonReset() or S.durgaDefeated then return end
 
 	local function findHijauWaveEnemy()
 		local scanR = math.max(C.wpScanRadius or 300, 1200)
@@ -1752,8 +1752,7 @@ local function stepWp(hrp, tool, dodged)
 		triggerDurgaDefeatedFlow(hrp, "Bathari Durga kalah")
 		return
 	end
-	if isPostRewardLocked() then
-		setStatus(string.format("Hadiah diterima -> Reset dungeon ~%.1fs (No WP TP)", getDurgaHoldLeft()))
+	if isWaitingDungeonReset() or S.durgaDefeated then
 		return
 	end
 	if (hrp.Position - wpPos).Magnitude > C.wpArriveDist then S.wp.clearedAt = nil; tpPos(hrp, wpPos); setStatus(string.format("TP Titik %d/%d", S.wp.index, tot)); return end
@@ -1771,7 +1770,7 @@ local function resetRuntime()
 	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil; S.kumbaWatch.lastAksi = nil; S.kumbaWatch.lastAksiDur = nil; S.kumbaWatch.lastCombo = 0
 	local _, hrp = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
-	if nearSpawn(hrp) and not isPostRewardLocked() then resetOnSpawn() end
+	if nearSpawn(hrp) and not isWaitingDungeonReset() then resetOnSpawn() end
 	S.lastEnemyCache = 0; S.lastFallbackScan = 0; updHeight(nil)
 end
 
@@ -1824,10 +1823,8 @@ local function farmStep(char, hrp, hum)
 	else
 		clearPvpTarget()
 	end
-	if isPostRewardLocked() then
-		S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb()
-		setStatus(string.format("Hadiah diterima -> Reset dungeon ~%.1fs (No WP TP)", getDurgaHoldLeft()))
-		return
+	if isWaitingDungeonReset() or S.durgaDefeated then
+		if checkDurgaPostLogic(hrp, tool, dodged) then return end
 	end
 	if isModeHijau() then stepWp(hrp, tool, dodged); return end
 	local pos = hrp.Position; pruneBatch(pos)
@@ -1888,7 +1885,7 @@ local function switchMode(nm)
 	local ch, hrp, hum = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	if ch and hum then equipSlot1Guarded(ch, hum) end
-	if nearSpawn(hrp) and not isPostRewardLocked() then resetOnSpawn() end
+	if nearSpawn(hrp) and not isWaitingDungeonReset() then resetOnSpawn() end
 	setStatus(S.running and ("Pindah ke menu: " .. targetMode) or "Status: Idle")
 end
 
@@ -2069,7 +2066,10 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	if not canAttackPvp() then
 		clearPvpTarget()
 	end
-	if (S.holdUntilSpawn or S.durgaDefeated or S.soloWaitingChest or S.rewardHoldActive) and nearSpawn(hrp) and not isPostRewardLocked() then resetOnSpawn() end
+	if isWaitingDungeonReset() and nearSpawn(hrp) then
+		resetOnSpawn()
+		S.spawnResetDone = true
+	end
 	if S.running then
 		antiFling(hrp, hum)
 		if handleSpawn(hrp, hum) then return end
@@ -2084,14 +2084,14 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 		local ah = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
 		if ah and ah.Health > 0 and (not isModeHutan() or isHutanTarget(S.activeModel)) then
 			updHeight(S.activeModel)
-			if not isPostRewardLocked() or (isPlayerModel(S.activeModel) and canAttackPvp()) then
+			if not isWaitingDungeonReset() or (isPlayerModel(S.activeModel) and canAttackPvp()) then
 				tpPos(hrp, S.activePart.Position, isPlayerModel(S.activeModel) and canAttackPvp())
 			end
 		else
 			local remGui = getRemEnemiesGui()
 			if not S.spawnResetDone and isDurgaDefeatedCtx(hrp, S.activeModel, remGui) then
 				triggerDurgaDefeatedFlow(hrp, "Bathari Durga kalah")
-			elseif isModeHijau() and S.wp.armedLast and not S.durgaDefeated and not isPostRewardLocked() then startTpDelay(C.tpDelayDur, "Musuh terakhir (1) kalah") end
+			elseif isModeHijau() and S.wp.armedLast and not S.durgaDefeated and not isWaitingDungeonReset() then startTpDelay(C.tpDelayDur, "Musuh terakhir (1) kalah") end
 			S.activeModel = nil; S.activePart = nil; S.lastEnemyCache = 0; updHeight(nil)
 		end
 	else S.activeModel = nil; S.activePart = nil; updHeight(nil); hrp.Anchored = false end
@@ -2102,5 +2102,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); syncFeatureToggles(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Strict PVP Button Gate + 76.5s Post-Reward Fix)")
+	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Post-Durga 76s Reset Hold + Strict PVP Gate)")
 end, function(err) warn("[BUTO-PVP] Init error: " .. tostring(err)) end)
