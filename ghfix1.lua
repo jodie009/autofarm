@@ -36,7 +36,7 @@ local C = {
 	dynH = false, prioPrabuSalya = false, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
 	slot1Weapon = "", kerisPos = Vector2.new(575, 415), ultPos = Vector2.new(305, 405),
 	autoUlt = true, ultCd = 1.5, ultKey = Enum.KeyCode.R,
-	detectRadius = 3500, expandHb = true, hbSize = Vector3.new(10, 10, 10),
+	detectRadius = 3500, hutanDetectRadius = 7500, expandHb = true, hbSize = Vector3.new(10, 10, 10),
 	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCd = 1.1,
 	kumbaDodgeRange = 46, kumbaDodgeCd = 0.55,
 	antiFling = true, maxLinVel = 65, maxAngVel = 12, scanInterval = 3.0,
@@ -111,6 +111,12 @@ end
 
 local function isModeHijau() return normMode(S.mode) == "Dungeon Hijau" end
 local function isModeHutan() return normMode(S.mode) == "Dungeon Hutan" end
+local function getDetectRadius()
+	if isModeHutan() then
+		return tonumber(C.hutanDetectRadius) or (tonumber(C.detectRadius) or 3500)
+	end
+	return tonumber(C.detectRadius) or 3500
+end
 local function canAttackPvp() return (not isModeHutan()) and (S.pvpAttack == true) and (S.pvpStatus == "ON") end
 local function canAttackHijau() return (not isModeHijau()) or (S.hijauAttack == true) end
 local function isPlayerModel(m) return m ~= nil and Players:GetPlayerFromCharacter(m) ~= nil end
@@ -1651,7 +1657,7 @@ end
 
 local function getNearestPvpPlayer(hrp)
 	if not canAttackPvp() or not hrp or not hrp.Parent then return nil, nil, nil end
-	local bestChar, bestRoot, bestHum, bestDist = nil, nil, nil, C.detectRadius
+	local bestChar, bestRoot, bestHum, bestDist = nil, nil, nil, getDetectRadius()
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= player and plr.Character and plr.Character.Parent then
 			local ch, pHum, pRoot = plr.Character, plr.Character:FindFirstChildOfClass("Humanoid"), targetRoot(plr.Character)
@@ -1844,7 +1850,13 @@ local function clearActive()
 	updHeight(nil); setFarmCollide(char, false); F.clearHb()
 end
 
-local function validBatch(e, pos) return e and e.model and e.model.Parent and not isPlayerModel(e.model) and e.hum and e.hum.Parent and e.hum.Health > 0 and e.root and e.root.Parent and isHutanAllowed(e) and (not pos or (pos - e.root.Position).Magnitude <= C.detectRadius) end
+local function validBatch(e, pos)
+	local maxDist = getDetectRadius()
+	return e and e.model and e.model.Parent and not isPlayerModel(e.model)
+		and e.hum and e.hum.Parent and e.hum.Health > 0
+		and e.root and e.root.Parent and isHutanAllowed(e)
+		and (not pos or (pos - e.root.Position).Magnitude <= maxDist)
+end
 local function resetBatch() S.batch.locked = false; S.batch.currentModel = nil; table.clear(S.batch.queue) end
 
 local function pruneBatch(pos)
