@@ -29,6 +29,7 @@ local C = {
 	refW = 960, refH = 540, panelW = 336, panelH = 278, sidebarW = 74, titleH = 26,
 	btnH = 22, swRowH = 24, txtSz = 11, defMiniX = 10, defMiniY = 34, defHistX = 354, defHistY = 34,
 	spawnPos = Vector3.new(0.0, 204.5, 0.0), simaPos = Vector3.new(0.0, 400.0, 4200.0),
+	hutanDungeonPos = Vector3.new(155.8, 138.1, -584.5),
 	spawnRadius = 45, wpScanRadius = 300, wpArriveDist = 22, wpClearDelay = 2.5,
 	tpDelayDur = 11.5, durgaHoldDur = 76.0, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
 	defaultH = 9, savedH = 9, h = 9,
@@ -809,12 +810,13 @@ UI.infoTengah.TextXAlignment = Enum.TextXAlignment.Left; UI.infoTengah.TextYAlig
 UI.infoTengah.TextWrapped = true; UI.infoTengah.Font = Enum.Font.SourceSans; UI.infoTengah.TextSize = C.txtSz
 UI.infoTengah.ZIndex = 13; UI.infoTengah.Parent = UI.pageTengah; corner(UI.infoTengah, 4); pad(UI.infoTengah, 6, 4)
 
--- Page 3: Hutan (No PVP + Arena Sima + Skip Salya)
+-- Page 3: Hutan (No PVP + TP Dungeon Hutan + Arena Sima + Skip Salya)
 UI.pageHutan, UI.bannerHutan = makePage(Color3.fromRGB(255, 182, 118))
 UI.bannerHutan.Text = "HUTAN · Skip Salya & Sima"
 UI.swFarmHutan = makeSwitchRow(UI.pageHutan, 24, "Auto Farm", 13, function() F.toggleFarm() end)
 UI.hMinusHutan, UI.hLabelHutan, UI.hPlusHutan = makeHeightBar(UI.pageHutan, 52, 13)
-UI.teleSimaBtn = makeActionBtn(UI.pageHutan, UDim2.new(0, 0, 0, 78), UDim2.new(1, 0, 0, C.btnH), "TP ke Arena Sima", THEME.btnAmber, 13)
+UI.teleHutanBtn = makeActionBtn(UI.pageHutan, UDim2.new(0, 0, 0, 78), UDim2.new(0.5, -2, 0, C.btnH), "TP Dungeon Hutan", THEME.btnOn, 13)
+UI.teleSimaBtn = makeActionBtn(UI.pageHutan, UDim2.new(0.5, 2, 0, 78), UDim2.new(0.5, -2, 0, C.btnH), "TP ke Arena Sima", THEME.btnAmber, 13)
 UI.infoHutan = Instance.new("TextLabel")
 UI.infoHutan.Size = UDim2.new(1, 0, 0, 82); UI.infoHutan.Position = UDim2.new(0, 0, 0, 104)
 UI.infoHutan.BackgroundColor3 = THEME.bgSubPanel; UI.infoHutan.TextColor3 = THEME.textMuted
@@ -994,7 +996,7 @@ F.renderStatus = function()
 	if UI.miniLbl and UI.miniLbl.Parent then UI.miniLbl.Text = txt end
 	if UI.infoHijau and UI.infoHijau.Parent then UI.infoHijau.Text = string.format("WP: %d/%d · %s\nSrigala: %s", S.wp.index, #C.waypoints, S.hijauAttack and "WP + Musuh" or "WP Only", S.srigala.model and "Aktif" or "Standby") end
 	if UI.infoTengah and UI.infoTengah.Parent then UI.infoTengah.Text = string.format("Fokus Boss & PVP\nPVP Gate: %s · %s", pvpSt, S.statusLine) end
-	if UI.infoHutan and UI.infoHutan.Parent then UI.infoHutan.Text = string.format("Skip Prabu Salya · PVP Off\nArena Sima siap · %s", S.statusLine) end
+	if UI.infoHutan and UI.infoHutan.Parent then UI.infoHutan.Text = string.format("Skip Prabu Salya · PVP Off\nTP Hutan & Sima · %s", S.statusLine) end
 end
 
 F.refreshHist = function()
@@ -1678,6 +1680,19 @@ local function findSrigala(forceScan)
 	return nil, nil
 end
 
+local function teleToDungeonHutan()
+	if S.closed then return end
+	local _, hrp, hum = getChar()
+	if not hrp or not hum or hum.Health <= 0 then setStatus("Gagal TP Hutan: Karakter belum siap."); return end
+	if S.running then S.running = false; clearRespawnHold(); saveWpProg(); tickDur(); F.syncAllUI() end
+	S.activeModel = nil; S.activePart = nil; F.clearHb()
+	local target = C.hutanDungeonPos or Vector3.new(155.8, 138.1, -584.5)
+	hrp.Anchored = false; hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.CFrame = CFrame.new(target + Vector3.new(0, 3, 0))
+	hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+	setStatus(string.format("TP Dungeon Hutan (%.1f, %.1f, %.1f)", target.X, target.Y, target.Z))
+end
+
 local function teleToArenaSima()
 	if S.closed then return end
 	local _, hrp, hum = getChar()
@@ -1999,6 +2014,7 @@ onClick(UI.tabHijau, function() selectTab("Hijau") end)
 onClick(UI.tabTengah, function() selectTab("Tengah") end)
 onClick(UI.tabHutan, function() selectTab("Hutan") end)
 onClick(UI.tabTools, function() selectTab("Tools") end)
+onClick(UI.teleHutanBtn, function() teleToDungeonHutan() end)
 onClick(UI.teleSimaBtn, function() teleToArenaSima() end)
 onClick(UI.resetUiBtn, function()
 	if not S.closed then
