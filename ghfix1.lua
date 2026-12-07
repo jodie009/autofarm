@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -56,7 +56,7 @@ C.durgaPeakPos = C.waypoints[#C.waypoints]
 C.durgaPeakRadius = 140
 
 local S = {
-	mode = "Tengah", running = false, pvpAttack = false, closed = false, elapsed = 0, lastTick = nil,
+	mode = "Tengah", running = false, pvpAttack = false, hijauAttack = true, closed = false, elapsed = 0, lastTick = nil,
 	statusLine = "Status: Idle", activeModel = nil, activePart = nil, lastDurgaModel = nil,
 	lastSlotKey = 0, lastEquipTry = 0, lastUlt = 0, lastDodge = 0, lastHealth = nil, lockedSlot1 = nil,
 	lastExpandedModel = nil, lastEnemyCache = 0, lastFallbackScan = 0, cachedUltRemote = nil,
@@ -99,6 +99,7 @@ end
 local function isModeHijau() return normMode(S.mode) == "Dungeon Hijau" end
 local function isModeHutan() return normMode(S.mode) == "Dungeon Hutan" end
 local function canAttackPvp() return (S.pvpAttack == true) and (S.pvpStatus == "ON") end
+local function canAttackHijau() return (not isModeHijau()) or (S.hijauAttack == true) end
 
 local function isPlayerModel(m)
 	return m ~= nil and Players:GetPlayerFromCharacter(m) ~= nil
@@ -181,6 +182,42 @@ local function clearHutanSalyaTarget()
 		S.batch.currentModel = nil
 		S.batch.locked = false
 		table.clear(S.batch.queue)
+	end
+end
+
+local function isExcluded(model, hum)
+	if not model then return true end
+	local n = model.Name:lower()
+	return hasKw(n, C.kw.excl) or n == "rig" or string.sub(n, 1, 4) == "rig_" or string.sub(n, -4) == "_rig"
+		or model:GetAttribute("IsAnimRig") == true or model:GetAttribute("AnimRig") == true or model:GetAttribute("IsDummy") == true
+		or (hum and (hum:GetAttribute("IsAnimRig") == true or hum:GetAttribute("AnimRig") == true or hum:GetAttribute("IsDummy") == true))
+end
+
+local function isSrigala(model)
+	if not model or not model.Parent or isExcluded(model, nil) then return false end
+	local j = tostring(model:GetAttribute("Jenis") or ""):lower()
+	local r = tostring(model:GetAttribute("Rig") or ""):lower()
+	if j == "srigala_kresna" or string.find(j, "srigala", 1, true) or string.find(r, "srigala", 1, true) then return true end
+	local n = normName(model)
+	return string.find(n, "serigala kresna", 1, true) ~= nil
+		or string.find(n, "srigala kresna", 1, true) ~= nil
+		or string.find(n, "serigala salju", 1, true) ~= nil
+		or string.find(n, "srigala salju", 1, true) ~= nil
+		or string.find(n, "srigala", 1, true) ~= nil
+		or string.find(n, "serigala", 1, true) ~= nil
+end
+
+local function clearHijauNonSrigalaTargetWhenOff()
+	if isModeHijau() and not canAttackHijau() then
+		if S.activeModel and not isPlayerModel(S.activeModel) and not isSrigala(S.activeModel) then
+			S.activeModel = nil
+			S.activePart = nil
+		end
+		S.wp.armedLast = false
+		S.wp.lastEnemyModel = nil
+		S.wp.lastEnemyHum = nil
+		S.wp.delayUntil = 0
+		S.wp.delayReason = ""
 	end
 end
 
@@ -296,14 +333,6 @@ local function makeDraggable(handle, target, ignoreSet, kind)
 	end))
 end
 
-local function isExcluded(model, hum)
-	if not model then return true end
-	local n = model.Name:lower()
-	return hasKw(n, C.kw.excl) or n == "rig" or string.sub(n, 1, 4) == "rig_" or string.sub(n, -4) == "_rig"
-		or model:GetAttribute("IsAnimRig") == true or model:GetAttribute("AnimRig") == true or model:GetAttribute("IsDummy") == true
-		or (hum and (hum:GetAttribute("IsAnimRig") == true or hum:GetAttribute("AnimRig") == true or hum:GetAttribute("IsDummy") == true))
-end
-
 local function isDurga(m)
 	if not m or not m.Parent or isExcluded(m, nil) then return false end
 	if m:GetAttribute("DungeonFinalBoss") == true or m:GetAttribute("BathariDurga") == true then return true end
@@ -313,15 +342,6 @@ local function isDurga(m)
 		return (not mf) or m:IsDescendantOf(mf)
 	end
 	return false
-end
-
-local function isSrigala(model)
-	if not model or not model.Parent or isExcluded(model, nil) then return false end
-	local j = tostring(model:GetAttribute("Jenis") or ""):lower()
-	local r = tostring(model:GetAttribute("Rig") or ""):lower()
-	if j == "srigala_kresna" or string.find(j, "srigala", 1, true) or string.find(r, "srigala", 1, true) then return true end
-	local n = model.Name:lower()
-	return string.find(n, "serigala kresna", 1, true) ~= nil or string.find(n, "srigala kresna", 1, true) ~= nil
 end
 
 local function isKumbakarnaBoss(model)
@@ -447,6 +467,7 @@ local function triggerDurgaDefeatedFlow(hrp, reason)
 end
 
 local function isDurgaDefeatedCtx(hrp, model, remGui)
+	if isModeHijau() and not canAttackHijau() then return false end
 	if getActiveDurga() then return false end
 	local sawDurga = isDurga(model) or isDurga(S.lastDurgaModel)
 	if not sawDurga then return false end
@@ -530,6 +551,10 @@ local function getTpDelayLeft()
 end
 
 local function trackLastEnemy(remGui, curModel, curHum)
+	if isModeHijau() and not canAttackHijau() then
+		S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
+		return
+	end
 	if isWaitingDungeonReset() or S.durgaDefeated or S.chestClaimed then return end
 	if isDurga(curModel) and curModel and curModel.Parent then
 		S.lastDurgaModel = curModel
@@ -719,7 +744,8 @@ local bSima = makeCard("Tele Arena Sima", 44, 2, Color3.fromRGB(255, 175, 115), 
 UI.teleSimaBtn = Instance.new("TextButton"); UI.teleSimaBtn.Size = UDim2.new(1, 0, 0, C.btnH); UI.teleSimaBtn.BackgroundColor3 = Color3.fromRGB(185, 92, 42); UI.teleSimaBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.teleSimaBtn.Text = "TP ke Arena Sima"; UI.teleSimaBtn.Font = Enum.Font.SourceSansBold; UI.teleSimaBtn.TextSize = C.txtSz; UI.teleSimaBtn.ZIndex = 14; UI.teleSimaBtn.Parent = bSima; corner(UI.teleSimaBtn, 4)
 
 local bFps = makeCard("FPS Boost & Fitur", 98, 3, Color3.fromRGB(130, 200, 255), false)
-UI.fpsBtn = Instance.new("TextButton"); UI.fpsBtn.Size = UDim2.new(1, 0, 0, 18); UI.fpsBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 86); UI.fpsBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.fpsBtn.Text = "FPS Boost: OFF"; UI.fpsBtn.Font = Enum.Font.SourceSansBold; UI.fpsBtn.TextSize = C.txtSz; UI.fpsBtn.ZIndex = 14; UI.fpsBtn.Parent = bFps; corner(UI.fpsBtn, 3)
+UI.fpsBtn = Instance.new("TextButton"); UI.fpsBtn.Size = UDim2.new(0.62, -1, 0, 18); UI.fpsBtn.Position = UDim2.new(0, 0, 0, 0); UI.fpsBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 86); UI.fpsBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.fpsBtn.Text = "FPS Boost: OFF"; UI.fpsBtn.Font = Enum.Font.SourceSansBold; UI.fpsBtn.TextSize = C.txtSz; UI.fpsBtn.ZIndex = 14; UI.fpsBtn.Parent = bFps; corner(UI.fpsBtn, 3)
+UI.hijauAtkBtn = Instance.new("TextButton"); UI.hijauAtkBtn.Size = UDim2.new(0.38, -1, 0, 18); UI.hijauAtkBtn.Position = UDim2.new(0.62, 1, 0, 0); UI.hijauAtkBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.hijauAtkBtn.Font = Enum.Font.SourceSansBold; UI.hijauAtkBtn.TextSize = C.txtSz; UI.hijauAtkBtn.ZIndex = 14; UI.hijauAtkBtn.Parent = bFps; corner(UI.hijauAtkBtn, 3)
 UI.dodgeTgl = Instance.new("TextButton"); UI.dodgeTgl.Size = UDim2.new(0.5, -1, 0, 18); UI.dodgeTgl.Position = UDim2.new(0, 0, 0, 21); UI.dodgeTgl.TextColor3 = Color3.fromRGB(255, 255, 255); UI.dodgeTgl.Font = Enum.Font.SourceSansBold; UI.dodgeTgl.TextSize = C.txtSz; UI.dodgeTgl.ZIndex = 14; UI.dodgeTgl.Parent = bFps; corner(UI.dodgeTgl, 3)
 UI.ultTgl = Instance.new("TextButton"); UI.ultTgl.Size = UDim2.new(0.5, -1, 0, 18); UI.ultTgl.Position = UDim2.new(0.5, 1, 0, 21); UI.ultTgl.TextColor3 = Color3.fromRGB(255, 255, 255); UI.ultTgl.Font = Enum.Font.SourceSansBold; UI.ultTgl.TextSize = C.txtSz; UI.ultTgl.ZIndex = 14; UI.ultTgl.Parent = bFps; corner(UI.ultTgl, 3)
 UI.hbTgl = Instance.new("TextButton"); UI.hbTgl.Size = UDim2.new(0.5, -1, 0, 18); UI.hbTgl.Position = UDim2.new(0, 0, 0, 42); UI.hbTgl.TextColor3 = Color3.fromRGB(255, 255, 255); UI.hbTgl.Font = Enum.Font.SourceSansBold; UI.hbTgl.TextSize = C.txtSz; UI.hbTgl.ZIndex = 14; UI.hbTgl.Parent = bFps; corner(UI.hbTgl, 3)
@@ -766,6 +792,7 @@ local function syncTabs()
 	UI.tengahBtn.BackgroundColor3 = (not g and not h) and Color3.fromRGB(55, 110, 185) or Color3.fromRGB(52, 56, 76)
 	UI.hutanBtn.BackgroundColor3 = h and Color3.fromRGB(45, 130, 75) or Color3.fromRGB(52, 56, 76)
 	clearHutanSalyaTarget()
+	clearHijauNonSrigalaTargetWhenOff()
 end
 
 local function syncH() if UI.hLabel and UI.hLabel.Parent then UI.hLabel.Text = "Atas: " .. tostring(C.h) end end
@@ -780,11 +807,16 @@ local function syncPvpAtkBtn()
 	paintToggle(UI.pvpAtkBtn, "PVP", S.pvpAttack)
 end
 
+local function syncHijauAtkBtn()
+	paintToggle(UI.hijauAtkBtn, "Atk", S.hijauAttack)
+end
+
 local function syncFeatureToggles()
 	paintToggle(UI.dodgeTgl, "Dodge", C.autoDodge)
 	paintToggle(UI.ultTgl, "Ult", C.autoUlt)
 	paintToggle(UI.hbTgl, "HB", C.expandHb)
 	syncPvpAtkBtn()
+	syncHijauAtkBtn()
 end
 
 local function syncFpsBtn()
@@ -833,7 +865,8 @@ F.renderStatus = function()
 	tickDur()
 	local pvpSt = tostring(S.pvpStatus or "OFF")
 	local atkTag = S.pvpAttack and "ON" or "OFF"
-	local txt = string.format("Menu: %s\nPlayer: %s\nPVP: %s (Atk:%s)\nHadiah: %s\n%s\nDurasi: %s", normMode(S.mode), getPlayerCount(), pvpSt, atkTag, tostring(S.lastRewardText or "-"), S.statusLine, fmtHMS(S.elapsed))
+	local modeTag = isModeHijau() and string.format("Dungeon Hijau (Atk:%s)", S.hijauAttack and "ON" or "OFF") or normMode(S.mode)
+	local txt = string.format("Menu: %s\nPlayer: %s\nPVP: %s (Atk:%s)\nHadiah: %s\n%s\nDurasi: %s", modeTag, getPlayerCount(), pvpSt, atkTag, tostring(S.lastRewardText or "-"), S.statusLine, fmtHMS(S.elapsed))
 	if UI.infoLbl and UI.infoLbl.Parent then UI.infoLbl.Text = txt end
 	if UI.miniLbl and UI.miniLbl.Parent then UI.miniLbl.Text = txt end
 end
@@ -1123,7 +1156,7 @@ local function packCfg()
 	local mPos = clampPanelPos(UI.miniFrame, S.miniPos)
 	local hPos = clampPanelPos(UI.histFrame, S.histPos)
 	return {
-		menuMode = normMode(S.mode), pvpAttackEnabled = S.pvpAttack,
+		menuMode = normMode(S.mode), pvpAttackEnabled = S.pvpAttack, hijauAttackEnabled = S.hijauAttack,
 		miniX = mPos.X, miniY = mPos.Y, histX = hPos.X, histY = hPos.Y,
 		heightOffset = C.dynH and C.savedH or C.h, slot1WeaponName = S.lockedSlot1 or C.slot1Weapon,
 		kerisX = C.kerisPos.X, kerisY = C.kerisPos.Y, ultX = C.ultPos.X, ultY = C.ultPos.Y,
@@ -1138,6 +1171,7 @@ local function applyCfg(d)
 	if type(d) ~= "table" then return end
 	if type(d.menuMode) == "string" and d.menuMode ~= "" then S.mode = normMode(d.menuMode); syncTabs() end
 	if type(d.pvpAttackEnabled) == "boolean" then S.pvpAttack = d.pvpAttackEnabled end
+	if type(d.hijauAttackEnabled) == "boolean" then S.hijauAttack = d.hijauAttackEnabled end
 	if type(d.miniX) == "number" and type(d.miniY) == "number" then
 		S.miniPos = Vector2.new(d.miniX, d.miniY)
 		applyPanelPos(UI.miniFrame, S.miniPos, "mini")
@@ -1403,6 +1437,7 @@ end
 
 local function tryDodge(hrp, hum)
 	if S.closed or not C.autoDodge or not hrp or not hum or hum.Health <= 0 then return false end
+	if isModeHijau() and not canAttackHijau() and not isSrigala(S.activeModel) then return false end
 	local now = os.clock()
 	if not isModeHijau() and not isModeHutan() and (now - S.kumbaWatch.lastDodge) >= C.kumbaDodgeCd then
 		local km, kh, kr = getActiveKumbakarna()
@@ -1459,6 +1494,7 @@ local function expandHb(m)
 	if not m or not m.Parent then return end
 	if isPlayerModel(m) and not canAttackPvp() then clearHb(); return end
 	if isModeHutan() and isPrabuSalya(m) then clearHb(); return end
+	if isModeHijau() and not canAttackHijau() and not isSrigala(m) then clearHb(); return end
 	local rt = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("HumanoidRootPart", true)
 	if not rt or not rt:IsA("BasePart") or (S.lastExpandedModel == m and M.expParts[rt] ~= nil) then return end
 	if M.expParts[rt] == nil then M.expParts[rt] = rt.Size end
@@ -1546,7 +1582,7 @@ local function getEnemies(force)
 					end
 				end
 				if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
-				table.insert(list, { model = m, hum = h, root = rt, isDurga = dg, isPrabuSalya = isPrabuSalya(m), isButoPrabuSalya = isButoPrabuSalya(m), isKumbakarna = string.find(nl, "kumbakarna", 1, true) ~= nil, isIndrajit = string.find(nl, "indrajit", 1, true) ~= nil, isSrigala = isSrigala(m) or string.find(nl, "srigala seta", 1, true) ~= nil or string.find(nl, "serigala seta", 1, true) ~= nil })
+				table.insert(list, { model = m, hum = h, root = rt, isDurga = dg, isPrabuSalya = isPrabuSalya(m), isButoPrabuSalya = isButoPrabuSalya(m), isKumbakarna = string.find(nl, "kumbakarna", 1, true) ~= nil, isIndrajit = string.find(nl, "indrajit", 1, true) ~= nil, isSrigala = isSrigala(m) })
 			end
 		end
 	end
@@ -1572,11 +1608,11 @@ local function getNearestPvpPlayer(hrp)
 	return bestChar, bestRoot, bestHum
 end
 
-local function findSrigala()
+local function findSrigala(forceScan)
 	if isModeHutan() then return nil, nil end
 	local mf = Workspace:FindFirstChild("Musuh")
 	if mf then for _, ch in ipairs(mf:GetChildren()) do if isSrigala(ch) then local h = ch:FindFirstChildOfClass("Humanoid") or ch:FindFirstChildWhichIsA("Humanoid", true); if h and h.Health > 0 then return ch, h end end end end
-	for _, e in ipairs(getEnemies(false)) do if e.model and e.model.Parent and isSrigala(e.model) and e.hum and e.hum.Health > 0 then return e.model, e.hum end end
+	for _, e in ipairs(getEnemies(forceScan == true)) do if e.model and e.model.Parent and isSrigala(e.model) and e.hum and e.hum.Health > 0 then return e.model, e.hum end end
 	return nil, nil
 end
 
@@ -1664,13 +1700,14 @@ local function checkDurgaPostLogic(hrp, tool, dodged)
 end
 
 local function stepWp(hrp, tool, dodged)
-	if checkDurgaPostLogic(hrp, tool, dodged) then return end
-	if isWaitingDungeonReset() or S.durgaDefeated then return end
+	local atkAllowed = canAttackHijau()
+	if atkAllowed and checkDurgaPostLogic(hrp, tool, dodged) then return end
+	if atkAllowed and (isWaitingDungeonReset() or S.durgaDefeated) then return end
 	local tot = #C.waypoints
 	if S.wp.index < 1 or S.wp.index > tot then resetRoute(S.wp.savedIndex or 1, false) end
 	local wpPos = C.waypoints[S.wp.index]; if not wpPos then return end
 	S.wp.lastVisited = S.wp.index; S.wp.savedIndex = S.wp.index
-	local sm, sh = findSrigala()
+	local sm, sh = findSrigala(not atkAllowed)
 	if sm and sh and sh.Health > 0 then
 		if not S.srigala.resumeIndex then S.srigala.resumeIndex = S.wp.savedIndex or S.wp.lastVisited or S.wp.index or 1 end
 		S.srigala.model = sm; S.srigala.hum = sh; S.wp.clearedAt = nil; S.wp.delayUntil = 0; S.wp.delayReason = ""
@@ -1678,16 +1715,46 @@ local function stepWp(hrp, tool, dodged)
 		if sr and sr.Parent then
 			S.activeModel = sm; S.activePart = sr; updHeight(sm); expandHb(sm); tpPos(hrp, sr.Position)
 			local uf = tryUlt()
-			setStatus(string.format("[Stop Next WP | Srigala Kresna] Titik %d/%d (%.0fm)\nTool: %s | Atas: %d%s%s", S.srigala.resumeIndex, tot, (hrp.Position - sr.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
+			setStatus(string.format("[Stop Next WP | %s] Titik %d/%d (%.0fm)\nTool: %s | Atas: %d%s%s", sm.Name, S.srigala.resumeIndex, tot, (hrp.Position - sr.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
 			triggerAttack(tool)
 		end
 		return
 	elseif S.srigala.model ~= nil or S.srigala.resumeIndex ~= nil then
 		local resIdx = math.clamp(S.srigala.resumeIndex or S.wp.savedIndex or S.wp.index or 1, 1, tot)
-		S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil; S.wp.index = resIdx; S.wp.savedIndex = resIdx; S.wp.lastVisited = resIdx; S.wp.clearedAt = nil
+		S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
+		if S.activeModel and isSrigala(S.activeModel) then S.activeModel = nil; S.activePart = nil end
+		clearHb(); updHeight(nil)
+		S.wp.index = resIdx; S.wp.savedIndex = resIdx; S.wp.lastVisited = resIdx; S.wp.clearedAt = nil
 		if C.waypoints[resIdx] then tpPos(hrp, C.waypoints[resIdx]) end
-		setStatus(string.format("Srigala Kresna kalah -> Lanjut dari Titik %d/%d", resIdx, tot)); return
+		setStatus(string.format("Srigala kalah -> Lanjut TP waypoint Titik %d/%d", resIdx, tot)); return
 	end
+
+	if not atkAllowed then
+		S.activeModel = nil; S.activePart = nil; S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
+		updHeight(nil); clearHb()
+		if (hrp.Position - wpPos).Magnitude > C.wpArriveDist then
+			S.wp.clearedAt = nil
+			tpPos(hrp, wpPos)
+			setStatus(string.format("[Atk OFF | WP Only] TP Titik %d/%d", S.wp.index, tot))
+			return
+		end
+		local now = os.clock(); S.wp.clearedAt = S.wp.clearedAt or now; local waited = now - S.wp.clearedAt
+		if waited < C.wpClearDelay then
+			setStatus(string.format("[Atk OFF | WP Only] Titik %d/%d -> Lanjut %.1fd", S.wp.index, tot, math.max(0.1, C.wpClearDelay - waited)))
+			return
+		end
+		S.wp.clearedAt = nil
+		if S.wp.index < tot then
+			S.wp.index += 1; S.wp.lastVisited = S.wp.index; S.wp.savedIndex = S.wp.index
+			tpPos(hrp, C.waypoints[S.wp.index])
+			setStatus(string.format("[Atk OFF | WP Only] Lanjut ke Titik %d/%d", S.wp.index, tot))
+		else
+			resetRoute(1, true); tpPos(hrp, C.waypoints[1])
+			setStatus(string.format("[Atk OFF | WP Only] Rute %d/%d selesai -> Ulang Titik 1/%d", tot, tot, tot))
+		end
+		return
+	end
+
 	local remGui = getRemEnemiesGui()
 	trackLastEnemy(remGui, S.activeModel, S.activeModel and (S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)))
 	if checkDurgaPostLogic(hrp, tool, dodged) then return end
@@ -1714,31 +1781,29 @@ local function stepWp(hrp, tool, dodged)
 
 	local dLeft, dReason = getTpDelayLeft()
 	if dLeft > 0 then
-		if isModeHijau() then
-			if (os.clock() - (S.lastEnemyCache or 0)) >= 0.4 then
-				getEnemies(true)
+		if (os.clock() - (S.lastEnemyCache or 0)) >= 0.4 then
+			getEnemies(true)
+		end
+		local wakeM, wakeR, wakeH = findHijauWaveEnemy()
+		if wakeM and wakeR and wakeH and wakeH.Health > 0 then
+			S.wp.delayUntil = 0
+			S.wp.delayReason = ""
+			S.wp.clearedAt = nil
+			S.activeModel = wakeM
+			S.activePart = wakeR
+			if isDurga(wakeM) then S.lastDurgaModel = wakeM end
+			if remGui == 1 or isDurga(wakeM) then
+				S.wp.armedLast = true
+				S.wp.lastEnemyModel = wakeM
+				S.wp.lastEnemyHum = wakeH
 			end
-			local wakeM, wakeR, wakeH = findHijauWaveEnemy()
-			if wakeM and wakeR and wakeH and wakeH.Health > 0 then
-				S.wp.delayUntil = 0
-				S.wp.delayReason = ""
-				S.wp.clearedAt = nil
-				S.activeModel = wakeM
-				S.activePart = wakeR
-				if isDurga(wakeM) then S.lastDurgaModel = wakeM end
-				if remGui == 1 or isDurga(wakeM) then
-					S.wp.armedLast = true
-					S.wp.lastEnemyModel = wakeM
-					S.wp.lastEnemyHum = wakeH
-				end
-				updHeight(wakeM)
-				expandHb(wakeM)
-				tpPos(hrp, wakeR.Position)
-				local uf = tryUlt()
-				setStatus(string.format("[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s%s", S.wp.index, tot, wakeM.Name, (hrp.Position - wakeR.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
-				triggerAttack(tool)
-				return
-			end
+			updHeight(wakeM)
+			expandHb(wakeM)
+			tpPos(hrp, wakeR.Position)
+			local uf = tryUlt()
+			setStatus(string.format("[Titik %d/%d] %s (%.0fm)\nTool: %s | Atas: %d%s%s", S.wp.index, tot, wakeM.Name, (hrp.Position - wakeR.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
+			triggerAttack(tool)
+			return
 		end
 		S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); logTpDelay("HOLD", dLeft, dReason); setStatus(string.format("Titik %d/%d | %s -> Jeda TP %.1fd", S.wp.index, tot, dReason, dLeft)); return
 	end
@@ -1820,12 +1885,15 @@ local function farmStep(char, hrp, hum)
 		clearPvpTarget()
 	end
 	clearHutanSalyaTarget()
+	clearHijauNonSrigalaTargetWhenOff()
 	setFarmCollide(char, true); antiFling(hrp, hum)
 	local waitLeft, waitReason = getRespawnWaitLeft()
 	if waitLeft > 0 then local eqTool = equipSlot1Guarded(char, hum); setStatus(string.format("%s (%.1fd) | Tool: %s", waitReason, waitLeft, eqTool and eqTool.Name or "None")); return end
 	if handleSpawn(hrp, hum) then return end
 	if S.lastHealth == nil then S.lastHealth = hum.Health end
-	local dodged, tool = tryDodge(hrp, hum), equipSlot1Guarded(char, hum)
+	local dodged = tryDodge(hrp, hum)
+	local needWeapon = not isModeHijau() or canAttackHijau() or (findSrigala(false) ~= nil) or canAttackPvp()
+	local tool = needWeapon and equipSlot1Guarded(char, hum) or char:FindFirstChildOfClass("Tool")
 	if canAttackPvp() then
 		local pvpChar, pvpRoot, pvpHum = getNearestPvpPlayer(hrp)
 		if pvpChar and pvpRoot and pvpHum and pvpHum.Health > 0 then
@@ -1839,10 +1907,15 @@ local function farmStep(char, hrp, hum)
 	else
 		clearPvpTarget()
 	end
+	if isModeHijau() then
+		if canAttackHijau() and (isWaitingDungeonReset() or S.durgaDefeated) then
+			if checkDurgaPostLogic(hrp, tool, dodged) then return end
+		end
+		stepWp(hrp, tool, dodged); return
+	end
 	if isWaitingDungeonReset() or S.durgaDefeated then
 		if checkDurgaPostLogic(hrp, tool, dodged) then return end
 	end
-	if isModeHijau() then stepWp(hrp, tool, dodged); return end
 	local pos = hrp.Position; pruneBatch(pos)
 	local needScan = (not S.batch.locked and #S.batch.queue == 0) or (not isModeHutan() and C.prioPrabuSalya)
 	local enemies = needScan and getEnemies(false) or M.enemyCache
@@ -1897,7 +1970,7 @@ end
 local function switchMode(nm)
 	local targetMode = normMode(nm)
 	if S.closed or normMode(S.mode) == targetMode then return end
-	S.mode = targetMode; S.wp.clearedAt = nil; S.lastEnemyCache = 0; resetBatch(); clearHutanSalyaTarget(); syncTabs()
+	S.mode = targetMode; S.wp.clearedAt = nil; S.lastEnemyCache = 0; resetBatch(); clearHutanSalyaTarget(); clearHijauNonSrigalaTargetWhenOff(); syncTabs()
 	local ch, hrp, hum = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	if ch and hum then equipSlot1Guarded(ch, hum) end
@@ -1909,6 +1982,14 @@ onClick(UI.hijauBtn, function() switchMode("Dungeon Hijau") end)
 onClick(UI.tengahBtn, function() switchMode("Tengah") end)
 onClick(UI.hutanBtn, function() switchMode("Dungeon Hutan") end)
 onClick(UI.teleSimaBtn, function() teleToArenaSima() end)
+
+onClick(UI.hijauAtkBtn, function()
+	if S.closed then return end
+	S.hijauAttack = not S.hijauAttack
+	syncHijauAtkBtn()
+	clearHijauNonSrigalaTargetWhenOff()
+	setStatus(S.hijauAttack and "Hijau Atk: ON (WP + Semua Musuh)" or "Hijau Atk: OFF (WP Only, Atk Srigala)")
+end)
 
 onClick(UI.pvpAtkBtn, function()
 	if S.closed then return end
@@ -1945,7 +2026,7 @@ end)
 onClick(UI.hbTgl, function()
 	if S.closed then return end
 	C.expandHb = not C.expandHb
-	if not C.expandHb then clearHb() elseif S.activeModel and (not isPlayerModel(S.activeModel) or canAttackPvp()) and not (isModeHutan() and isPrabuSalya(S.activeModel)) then expandHb(S.activeModel) end
+	if not C.expandHb then clearHb() elseif S.activeModel and (not isPlayerModel(S.activeModel) or canAttackPvp()) and not (isModeHutan() and isPrabuSalya(S.activeModel)) and not (isModeHijau() and not canAttackHijau() and not isSrigala(S.activeModel)) then expandHb(S.activeModel) end
 	syncFeatureToggles()
 	setStatus(C.expandHb and "Expand Hitbox: ON" or "Expand Hitbox: OFF")
 end)
@@ -2003,7 +2084,7 @@ onClick(UI.toggleBtn, function()
 		S.wp.index = idx; S.wp.savedIndex = idx; S.wp.lastVisited = idx; S.wp.clearedAt = nil; S.elapsed = 0; S.lastTick = os.clock()
 		resetBatch(); resetRuntime(); setFarmCollide(player.Character, true); scanEnemies(true)
 		local chInit, _, humInit = getChar()
-		if chInit and humInit then equipSlot1Guarded(chInit, humInit) end
+		if chInit and humInit and (not isModeHijau() or canAttackHijau() or findSrigala(false) ~= nil) then equipSlot1Guarded(chInit, humInit) end
 		UI.toggleBtn.Text = "Farm: ON"; UI.toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 160, 75); F.renderStatus()
 		task.spawn(function()
 			while S.running and not S.closed do
@@ -2036,7 +2117,7 @@ table.insert(M.conn, player.CharacterAdded:Connect(function(nc)
 			resetRuntime()
 			if S.running then
 				beginRespawnEquipHold("Karakter hidup -> Jeda equip weapon sebelum lawan", C.respawnEquipDelay)
-				if hum then
+				if hum and (not isModeHijau() or canAttackHijau() or findSrigala(false) ~= nil) then
 					for _ = 1, 5 do
 						task.wait(0.35)
 						if S.closed or not S.running or not nc.Parent or hum.Health <= 0 then break end
@@ -2083,6 +2164,7 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 		clearPvpTarget()
 	end
 	clearHutanSalyaTarget()
+	clearHijauNonSrigalaTargetWhenOff()
 	if isWaitingDungeonReset() and nearSpawn(hrp) then
 		resetOnSpawn()
 		S.spawnResetDone = true
@@ -2102,6 +2184,10 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 			clearHutanSalyaTarget()
 			return
 		end
+		if isModeHijau() and not canAttackHijau() and not isSrigala(S.activeModel) then
+			clearHijauNonSrigalaTargetWhenOff()
+			return
+		end
 		local ah = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
 		if ah and ah.Health > 0 and (not isModeHutan() or isHutanTarget(S.activeModel)) then
 			updHeight(S.activeModel)
@@ -2109,10 +2195,15 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 				tpPos(hrp, S.activePart.Position, isPlayerModel(S.activeModel) and canAttackPvp())
 			end
 		else
+			local wasSrigala = isSrigala(S.activeModel)
 			local remGui = getRemEnemiesGui()
-			if not S.spawnResetDone and isDurgaDefeatedCtx(hrp, S.activeModel, remGui) then
+			if wasSrigala and S.srigala.resumeIndex then
+				local resIdx = math.clamp(S.srigala.resumeIndex, 1, #C.waypoints)
+				S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
+				S.wp.index = resIdx; S.wp.savedIndex = resIdx; S.wp.lastVisited = resIdx; S.wp.clearedAt = nil
+			elseif (not isModeHijau() or canAttackHijau()) and not S.spawnResetDone and isDurgaDefeatedCtx(hrp, S.activeModel, remGui) then
 				triggerDurgaDefeatedFlow(hrp, "Bathari Durga kalah")
-			elseif isModeHijau() and S.wp.armedLast and not S.durgaDefeated and not isWaitingDungeonReset() then startTpDelay(C.tpDelayDur, "Musuh terakhir (1) kalah") end
+			elseif isModeHijau() and canAttackHijau() and S.wp.armedLast and not S.durgaDefeated and not isWaitingDungeonReset() then startTpDelay(C.tpDelayDur, "Musuh terakhir (1) kalah") end
 			S.activeModel = nil; S.activePart = nil; S.lastEnemyCache = 0; updHeight(nil)
 		end
 	else S.activeModel = nil; S.activePart = nil; updHeight(nil); hrp.Anchored = false end
@@ -2123,5 +2214,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); syncFeatureToggles(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya)")
+	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala)")
 end, function(err) warn("[BUTO-PVP] Init error: " .. tostring(err)) end)
