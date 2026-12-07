@@ -2023,7 +2023,17 @@ onClick(UI.closeBtn, function()
 	for _, lst in ipairs({ M.charConn, M.conn, M.afkConn }) do for _, c in ipairs(lst) do pcall(function() c:Disconnect() end) end; table.clear(lst) end
 	pcall(function() UI.gui:Destroy() end)
 end)
-onClick(UI.histBtn, function() if not S.closed then UI.histFrame.Visible = not UI.histFrame.Visible; if UI.histFrame.Visible then if not S.minimizedMode then applyPanelPos(UI.histFrame, S.histPos, "hist") end; F.refreshHist() end end)
+onClick(UI.histBtn, function()
+	if not S.closed then
+		UI.histFrame.Visible = not UI.histFrame.Visible
+		if UI.histFrame.Visible then
+			if not S.minimizedMode then
+				applyPanelPos(UI.histFrame, S.histPos, "hist")
+			end
+			F.refreshHist()
+		end
+	end
+end)
 onClick(UI.histClose, function() UI.histFrame.Visible = false end)
 
 for _, b in ipairs({ UI.hMinusHijau, UI.hMinusTengah, UI.hMinusHutan }) do
