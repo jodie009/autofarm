@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Sidebar Kiri + Switch UI + 4 Tab + Batas Local < 200)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Sidebar Kiri + Switch UI + 4 Tab + Fix Parser)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -834,7 +834,6 @@ UI.swAfk = makeSwitchRow(UI.pageTools, 136, "Anti-AFK", 13, function()
 end)
 UI.resetUiBtn = makeActionBtn(UI.pageTools, UDim2.new(0, 0, 0, 164), UDim2.new(1, 0, 0, 20), "Reset Posisi UI", THEME.btnPurple, 13)
 
--- Config Block inside Tools
 local cfgHdr = Instance.new("TextLabel")
 cfgHdr.Size = UDim2.new(1, 0, 0, 15); cfgHdr.Position = UDim2.new(0, 0, 0, 190); cfgHdr.BackgroundTransparency = 1
 cfgHdr.TextColor3 = Color3.fromRGB(130, 220, 175); cfgHdr.Text = "Config"; cfgHdr.TextXAlignment = Enum.TextXAlignment.Left
@@ -856,7 +855,6 @@ UI.cfgScroll.BackgroundColor3 = THEME.bgSubPanel; UI.cfgScroll.BorderSizePixel =
 UI.cfgScroll.ZIndex = 13; UI.cfgScroll.Parent = UI.pageTools; corner(UI.cfgScroll, 4); styleSurface(UI.cfgScroll, { strokeTransparency = 0.55 })
 local cfgLay = Instance.new("UIListLayout"); cfgLay.Padding = UDim.new(0, 2); cfgLay.SortOrder = Enum.SortOrder.LayoutOrder; cfgLay.Parent = UI.cfgScroll
 
--- Status Block inside Tools
 local stHdr = Instance.new("TextLabel")
 stHdr.Size = UDim2.new(1, 0, 0, 15); stHdr.Position = UDim2.new(0, 0, 0, 312); stHdr.BackgroundTransparency = 1
 stHdr.TextColor3 = Color3.fromRGB(238, 198, 122); stHdr.Text = "Status"; stHdr.TextXAlignment = Enum.TextXAlignment.Left
@@ -872,7 +870,6 @@ UI.infoLbl.ZIndex = 13; UI.infoLbl.Parent = UI.pageTools; corner(UI.infoLbl, 4);
 UI.histBtn = makeActionBtn(UI.pageTools, UDim2.new(0, 0, 0, 420), UDim2.new(1, 0, 0, 20), "History (0)", THEME.btnBlue, 13)
 UI.pageTools.CanvasSize = UDim2.new(0, 0, 0, 446)
 
--- Mini Status & History Panels
 UI.miniFrame = Instance.new("Frame")
 UI.miniFrame.Size = UDim2.fromOffset(220, 128); UI.miniFrame.Position = UDim2.fromOffset(C.defMiniX, C.defMiniY)
 UI.miniFrame.BackgroundColor3 = THEME.bgMain; UI.miniFrame.BorderSizePixel = 0; UI.miniFrame.Visible = false; UI.miniFrame.ZIndex = 20; UI.miniFrame.Parent = UI.gui
@@ -904,12 +901,19 @@ local function syncPageHeights()
 	local vp = getViewport()
 	local maxPanelH = math.clamp(vp.Y - 24, 190, 340)
 	UI.frame.Size = UDim2.fromOffset(C.panelW, maxPanelH)
-	local innerH = maxPanelH - (C.titleH + 16)
 	UI.pageHijau.CanvasSize = UDim2.new(0, 0, 0, 192)
 	UI.pageTengah.CanvasSize = UDim2.new(0, 0, 0, 192)
 	UI.pageHutan.CanvasSize = UDim2.new(0, 0, 0, 192)
 	UI.pageTools.CanvasSize = UDim2.new(0, 0, 0, 446)
-	if innerH <= 0 then return end
+end
+
+F.resetUiPositions = function()
+	if S.closed then return end
+	S.minimizedMode = false; UI.restoreBtn.Visible = false
+	S.miniPos = Vector2.new(C.defMiniX, C.defMiniY); S.histPos = Vector2.new(C.defHistX, C.defHistY)
+	applyPanelPos(UI.miniFrame, S.miniPos, "mini"); applyPanelPos(UI.histFrame, S.histPos, "hist")
+	UI.miniFrame.Visible = false; UI.histFrame.Visible = false
+	syncPageHeights(); centerMain(); UI.frame.Visible = true
 end
 
 local function selectTab(tabName)
@@ -965,15 +969,6 @@ local function applySavedPanelPositions(showMini, showHist)
 	if S.closed then return end
 	if showMini then UI.miniFrame.Visible = true; applyPanelPos(UI.miniFrame, S.miniPos, "mini") end
 	if showHist then UI.histFrame.Visible = true; applyPanelPos(UI.histFrame, S.histPos, "hist") end
-end
-
-local function resetUiPositions()
-	if S.closed then return end
-	S.minimizedMode = false; UI.restoreBtn.Visible = false
-	S.miniPos = Vector2.new(C.defMiniX, C.defMiniY); S.histPos = Vector2.new(C.defHistX, C.defHistY)
-	applyPanelPos(UI.miniFrame, S.miniPos, "mini"); applyPanelPos(UI.histFrame, S.histPos, "hist")
-	UI.miniFrame.Visible = false; UI.histFrame.Visible = false
-	syncPageHeights(); centerMain(); UI.frame.Visible = true
 end
 
 local function tickDur()
@@ -1993,7 +1988,7 @@ onClick(UI.tabTengah, function() selectTab("Tengah") end)
 onClick(UI.tabHutan, function() selectTab("Hutan") end)
 onClick(UI.tabTools, function() selectTab("Tools") end)
 onClick(UI.teleSimaBtn, function() teleToArenaSima() end)
-onClick(UI.resetUiBtn, function() if not S.closed then resetUiPositions(); setStatus("Posisi panel UI direset ke default.") end)
+onClick(UI.resetUiBtn, function() if not S.closed then F.resetUiPositions(); setStatus("Posisi panel UI direset ke default.") end end)
 onClick(UI.miniBtn, function() if not S.closed then S.minimizedMode = true; UI.frame.Visible = false; UI.restoreBtn.Visible = true; F.renderStatus(); F.refreshHist(); applySavedPanelPositions(true, true) end)
 onClick(UI.restoreBtn, function() if not S.closed then S.minimizedMode = false; UI.restoreBtn.Visible = false; UI.miniFrame.Visible = false; UI.histFrame.Visible = false; syncPageHeights(); centerMain(); UI.frame.Visible = true end)
 onClick(UI.closeBtn, function()
