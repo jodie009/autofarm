@@ -1989,7 +1989,7 @@ onClick(UI.tabHutan, function() selectTab("Hutan") end)
 onClick(UI.tabTools, function() selectTab("Tools") end)
 onClick(UI.teleSimaBtn, function() teleToArenaSima() end)
 onClick(UI.resetUiBtn, function() if not S.closed then F.resetUiPositions(); setStatus("Posisi panel UI direset ke default.") end end)
-onClick(UI.miniBtn, function() if not S.closed then S.minimizedMode = true; UI.frame.Visible = false; UI.restoreBtn.Visible = true; F.renderStatus(); F.refreshHist(); applySavedPanelPositions(true, true) end)
+onClick(UI.miniBtn, function() if not S.closed then S.minimizedMode = true; UI.frame.Visible = false; UI.restoreBtn.Visible = true; F.renderStatus(); F.refreshHist(); applySavedPanelPositions(true, true) end end)
 onClick(UI.restoreBtn, function() if not S.closed then S.minimizedMode = false; UI.restoreBtn.Visible = false; UI.miniFrame.Visible = false; UI.histFrame.Visible = false; syncPageHeights(); centerMain(); UI.frame.Visible = true end)
 onClick(UI.closeBtn, function()
 	if S.closed then return end
