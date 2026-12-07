@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Post-Durga 76s Reset Hold + Strict PVP Gate)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -23,7 +23,7 @@ local C = {
 	tpDelayDur = 11.5, durgaHoldDur = 76.0, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
 	defaultH = 9, savedH = 9, h = 9,
 	bogadentaH = 2, penyihirH = 8, indrajitH = 9, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
-	dynH = false, prioPrabuSalya = true, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
+	dynH = false, prioPrabuSalya = false, prioKumbakarna = true, prioIndrajit = true, prioSrigala = true,
 	slot1Weapon = "", kerisPos = Vector2.new(575, 415), ultPos = Vector2.new(305, 405),
 	autoUlt = true, ultCd = 1.5, ultKey = Enum.KeyCode.R,
 	detectRadius = 3500, expandHb = true, hbSize = Vector3.new(10, 10, 10),
@@ -164,12 +164,25 @@ end
 
 local function isHutanTarget(model)
 	if not model or not model.Parent then return false end
-	if isPrabuSalya(model) then return true end
+	if isPrabuSalya(model) then return false end
 	local n = model.Name:lower():gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
 	return n == "buto cakil" or n == "buto cakil raksasa" or n == "aswatama" or n == "aswatama raksasa"
 end
 
 local function isHutanAllowed(e) return not isModeHutan() or (e and e.model and isHutanTarget(e.model) or false) end
+
+local function clearHutanSalyaTarget()
+	if not isModeHutan() then return end
+	if S.activeModel and isPrabuSalya(S.activeModel) then
+		S.activeModel = nil
+		S.activePart = nil
+	end
+	if S.batch.currentModel and isPrabuSalya(S.batch.currentModel) then
+		S.batch.currentModel = nil
+		S.batch.locked = false
+		table.clear(S.batch.queue)
+	end
+end
 
 local function clearRespawnHold() S.respawnWaitUntil = 0; S.respawnWaitReason = ""; S.deadFlagged = false end
 
@@ -752,6 +765,7 @@ local function syncTabs()
 	UI.hijauBtn.BackgroundColor3 = g and Color3.fromRGB(45, 145, 85) or Color3.fromRGB(52, 56, 76)
 	UI.tengahBtn.BackgroundColor3 = (not g and not h) and Color3.fromRGB(55, 110, 185) or Color3.fromRGB(52, 56, 76)
 	UI.hutanBtn.BackgroundColor3 = h and Color3.fromRGB(45, 130, 75) or Color3.fromRGB(52, 56, 76)
+	clearHutanSalyaTarget()
 end
 
 local function syncH() if UI.hLabel and UI.hLabel.Parent then UI.hLabel.Text = "Atas: " .. tostring(C.h) end end
@@ -1444,6 +1458,7 @@ local function expandHb(m)
 	if S.closed or not C.expandHb then clearHb(); return end
 	if not m or not m.Parent then return end
 	if isPlayerModel(m) and not canAttackPvp() then clearHb(); return end
+	if isModeHutan() and isPrabuSalya(m) then clearHb(); return end
 	local rt = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("HumanoidRootPart", true)
 	if not rt or not rt:IsA("BasePart") or (S.lastExpandedModel == m and M.expParts[rt] ~= nil) then return end
 	if M.expParts[rt] == nil then M.expParts[rt] = rt.Size end
@@ -1452,7 +1467,7 @@ end
 
 local function updHeight(m)
 	local norm = math.clamp(tonumber(C.savedH) or C.defaultH, 1, 24); C.savedH = norm; local ov = nil
-	if m and m.Parent and not isPlayerModel(m) then
+	if m and m.Parent and not isPlayerModel(m) and not (isModeHutan() and isPrabuSalya(m)) then
 		local h = m:FindFirstChildOfClass("Humanoid") or m:FindFirstChildWhichIsA("Humanoid", true)
 		if h and h.Health > 0 then
 			local n = m.Name:lower()
@@ -1791,7 +1806,7 @@ local function pruneBatch(pos)
 end
 
 local function hasHigherHutanSalyaFromList(list, pos, curModel)
-	if not isModeHutan() or not C.prioPrabuSalya or not list then return false end
+	if isModeHutan() or not C.prioPrabuSalya or not list then return false end
 	for _, e in ipairs(list) do if e.isPrabuSalya and validBatch(e, pos) and e.model ~= curModel then return true end end
 	return false
 end
@@ -1804,6 +1819,7 @@ local function farmStep(char, hrp, hum)
 	if not canAttackPvp() then
 		clearPvpTarget()
 	end
+	clearHutanSalyaTarget()
 	setFarmCollide(char, true); antiFling(hrp, hum)
 	local waitLeft, waitReason = getRespawnWaitLeft()
 	if waitLeft > 0 then local eqTool = equipSlot1Guarded(char, hum); setStatus(string.format("%s (%.1fd) | Tool: %s", waitReason, waitLeft, eqTool and eqTool.Name or "None")); return end
@@ -1828,7 +1844,7 @@ local function farmStep(char, hrp, hum)
 	end
 	if isModeHijau() then stepWp(hrp, tool, dodged); return end
 	local pos = hrp.Position; pruneBatch(pos)
-	local needScan = (not S.batch.locked and #S.batch.queue == 0) or (isModeHutan() and C.prioPrabuSalya)
+	local needScan = (not S.batch.locked and #S.batch.queue == 0) or (not isModeHutan() and C.prioPrabuSalya)
 	local enemies = needScan and getEnemies(false) or M.enemyCache
 	if hasHigherHutanSalyaFromList(enemies, pos, S.batch.currentModel) then resetBatch() end
 	if not S.batch.locked and #S.batch.queue == 0 then
@@ -1838,7 +1854,7 @@ local function farmStep(char, hrp, hum)
 		end
 		table.sort(cand, function(a, b)
 			if a.isDurga ~= b.isDurga then return a.isDurga end
-			if isModeHutan() and C.prioPrabuSalya and a.isPrabuSalya ~= b.isPrabuSalya then return a.isPrabuSalya end
+			if not isModeHutan() and C.prioPrabuSalya and a.isPrabuSalya ~= b.isPrabuSalya then return a.isPrabuSalya end
 			if C.prioKumbakarna and a.isKumbakarna ~= b.isKumbakarna then return a.isKumbakarna end
 			if C.prioIndrajit and a.isIndrajit ~= b.isIndrajit then return a.isIndrajit end
 			if C.prioSrigala and a.isSrigala ~= b.isSrigala then return a.isSrigala end
@@ -1851,12 +1867,12 @@ local function farmStep(char, hrp, hum)
 		S.batch.currentModel = ch.model; S.activeModel = ch.model; S.activePart = ch.root
 		if isKumbakarnaBoss(ch.model) then hookKumbakarnaWatch(ch.model) end
 		updHeight(ch.model); expandHb(ch.model); tpPos(hrp, ch.root.Position); local uf = tryUlt()
-		local tagSalya = (isModeHutan() and ch.isPrabuSalya) and (ch.isButoPrabuSalya and " [Buto Prabu Salya]" or " [Prabu Salya]") or ""
+		local tagSalya = (not isModeHutan() and ch.isPrabuSalya) and (ch.isButoPrabuSalya and " [Buto Prabu Salya]" or " [Prabu Salya]") or ""
 		setStatus(string.format("[Scan Stop | Sisa:%d]%s %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, tagSalya, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
 		triggerAttack(tool)
 	else
 		pruneBatch(pos); S.activeModel = nil; S.activePart = nil; updHeight(nil); clearHb(); tryUlt()
-		setStatus(string.format("%s%s", isModeHutan() and "Cari Prabu Salya / Buto Prabu Salya / Hutan" or "Cari Kumbakarna/Indrajit (Tengah)", dodged and " | DODGE" or ""))
+		setStatus(string.format("%s%s", isModeHutan() and "Cari Target Hutan (Skip Prabu Salya)" or "Cari Kumbakarna/Indrajit (Tengah)", dodged and " | DODGE" or ""))
 	end
 end
 
@@ -1881,7 +1897,7 @@ end
 local function switchMode(nm)
 	local targetMode = normMode(nm)
 	if S.closed or normMode(S.mode) == targetMode then return end
-	S.mode = targetMode; S.wp.clearedAt = nil; S.lastEnemyCache = 0; resetBatch(); syncTabs()
+	S.mode = targetMode; S.wp.clearedAt = nil; S.lastEnemyCache = 0; resetBatch(); clearHutanSalyaTarget(); syncTabs()
 	local ch, hrp, hum = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
 	if ch and hum then equipSlot1Guarded(ch, hum) end
@@ -1929,7 +1945,7 @@ end)
 onClick(UI.hbTgl, function()
 	if S.closed then return end
 	C.expandHb = not C.expandHb
-	if not C.expandHb then clearHb() elseif S.activeModel and (not isPlayerModel(S.activeModel) or canAttackPvp()) then expandHb(S.activeModel) end
+	if not C.expandHb then clearHb() elseif S.activeModel and (not isPlayerModel(S.activeModel) or canAttackPvp()) and not (isModeHutan() and isPrabuSalya(S.activeModel)) then expandHb(S.activeModel) end
 	syncFeatureToggles()
 	setStatus(C.expandHb and "Expand Hitbox: ON" or "Expand Hitbox: OFF")
 end)
@@ -2042,14 +2058,14 @@ table.insert(M.conn, Workspace.DescendantAdded:Connect(function(d)
 		if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
 			M.trackedHum[m] = d; if isDurga(m) then S.lastDurgaModel = m end
 			if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
-			if isModeHutan() and C.prioPrabuSalya and isPrabuSalya(m) then S.lastEnemyCache = 0; resetBatch() end
+			if not isModeHutan() and C.prioPrabuSalya and isPrabuSalya(m) then S.lastEnemyCache = 0; resetBatch() end
 		end
 	elseif d:IsA("Model") and not Players:GetPlayerFromCharacter(d) then
 		local h = d:FindFirstChildOfClass("Humanoid")
 		if h and h.Health > 0 and not isExcluded(d, h) then
 			M.trackedHum[d] = h; if isDurga(d) then S.lastDurgaModel = d end
 			if isKumbakarnaBoss(d) then hookKumbakarnaWatch(d) end
-			if isModeHutan() and C.prioPrabuSalya and isPrabuSalya(d) then S.lastEnemyCache = 0; resetBatch() end
+			if not isModeHutan() and C.prioPrabuSalya and isPrabuSalya(d) then S.lastEnemyCache = 0; resetBatch() end
 		end
 	end
 end))
@@ -2066,6 +2082,7 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	if not canAttackPvp() then
 		clearPvpTarget()
 	end
+	clearHutanSalyaTarget()
 	if isWaitingDungeonReset() and nearSpawn(hrp) then
 		resetOnSpawn()
 		S.spawnResetDone = true
@@ -2079,6 +2096,10 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	if S.activeModel and S.activeModel.Parent and S.activePart and S.activePart.Parent then
 		if isPlayerModel(S.activeModel) and not canAttackPvp() then
 			clearPvpTarget()
+			return
+		end
+		if isModeHutan() and isPrabuSalya(S.activeModel) then
+			clearHutanSalyaTarget()
 			return
 		end
 		local ah = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
@@ -2102,5 +2123,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); syncFeatureToggles(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Post-Durga 76s Reset Hold + Strict PVP Gate)")
+	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya)")
 end, function(err) warn("[BUTO-PVP] Init error: " .. tostring(err)) end)
