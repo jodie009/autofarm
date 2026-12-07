@@ -31,7 +31,7 @@ local C = {
 	spawnPos = Vector3.new(0.0, 204.5, 0.0), simaPos = Vector3.new(0.0, 400.0, 4200.0),
 	hutanDungeonPos = Vector3.new(155.8, 138.1, -584.5),
 	hutanBossPos = Vector3.new(-2.6, 234.1, -868.4),
-	spawnRadius = 45, wpScanRadius = 300, wpArriveDist = 22, wpClearDelay = 2.5,
+	spawnRadius = 45, wpScanRadius = 300, hutanWpRadius = 120, wpArriveDist = 22, wpClearDelay = 2.5,
 	tpDelayDur = 11.5, durgaHoldDur = 76.0, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
 	defaultH = 9, savedH = 9, h = 9,
 	bogadentaH = 2, penyihirH = 8, indrajitH = 9, kumbakarnaH = 9, prabuSalyaH = 9, butoPrabuSalyaH = 5,
@@ -1812,6 +1812,7 @@ local function stepHutanWp(hrp, tool, dodged)
 	local wpPos = list[S.hwp.index]; if not wpPos then return end
 	local isBossWp = (S.hwp.index == tot)
 	local wpLabel = isBossWp and "Boss" or tostring(S.hwp.index)
+	local scanRad = tonumber(C.hutanWpRadius) or 120
 	S.hwp.lastVisited = S.hwp.index; S.hwp.savedIndex = S.hwp.index
 
 	local remGui = getRemEnemiesGui()
@@ -1821,10 +1822,9 @@ local function stepHutanWp(hrp, tool, dodged)
 	local dLeft, dReason = getTpDelayLeft()
 	if dLeft > 0 then
 		if (os.clock() - (S.lastEnemyCache or 0)) >= 0.4 then getEnemies(true) end
-		local scanRad = isBossWp and math.max(C.wpScanRadius or 300, 1200) or (C.wpScanRadius or 300)
 		local m1, _, r1 = nearestEnemy(wpPos, scanRad, false)
 		local h1 = m1 and (m1:FindFirstChildOfClass("Humanoid") or m1:FindFirstChildWhichIsA("Humanoid", true))
-		if m1 and isHutanTarget(m1) and r1 and h1 and h1.Health > 0 then
+		if m1 and isHutanTarget(m1) and r1 and h1 and h1.Health > 0 and (r1.Position - wpPos).Magnitude <= scanRad then
 			S.hwp.delayUntil = 0; S.hwp.delayReason = ""; S.hwp.clearedAt = nil; S.activeModel = m1; S.activePart = r1
 			if remGui == 1 then S.hwp.armedLast = true; S.hwp.lastEnemyModel = m1; S.hwp.lastEnemyHum = h1 end
 			updHeight(m1); F.expandHb(m1); tpPos(hrp, r1.Position)
@@ -1839,13 +1839,12 @@ local function stepHutanWp(hrp, tool, dodged)
 	local em, er, eh = nil, nil, nil
 	if S.activeModel and S.activeModel.Parent and isHutanTarget(S.activeModel) and not isPlayerModel(S.activeModel) and not isExcluded(S.activeModel) then
 		local ch, cr = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true), targetRoot(S.activeModel)
-		if ch and ch.Health > 0 and cr and cr.Parent and (hrp.Position - cr.Position).Magnitude <= 650 then em, er, eh = S.activeModel, cr, ch end
+		if ch and ch.Health > 0 and cr and cr.Parent and (cr.Position - wpPos).Magnitude <= scanRad then em, er, eh = S.activeModel, cr, ch end
 	end
 	if not em then
-		local scanRad = isBossWp and math.max(C.wpScanRadius or 300, 900) or C.wpScanRadius
 		local fm, _, fr = nearestEnemy(wpPos, scanRad, false)
 		local fh = fm and (fm:FindFirstChildOfClass("Humanoid") or fm:FindFirstChildWhichIsA("Humanoid", true))
-		if fm and isHutanTarget(fm) and fr and fh and fh.Health > 0 then em, er, eh = fm, fr, fh end
+		if fm and isHutanTarget(fm) and fr and fh and fh.Health > 0 and (fr.Position - wpPos).Magnitude <= scanRad then em, er, eh = fm, fr, fh end
 	end
 	if em and isHutanTarget(em) and er and eh and eh.Health > 0 then
 		S.hwp.clearedAt = nil; S.activeModel = em; S.activePart = er
