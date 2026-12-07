@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala + Anti-AFK)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -30,6 +30,7 @@ local C = {
 	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCd = 1.1,
 	kumbaDodgeRange = 46, kumbaDodgeCd = 0.55,
 	antiFling = true, maxLinVel = 65, maxAngVel = 12, scanInterval = 3.0,
+	antiAfkEnabled = true, antiAfkInterval = 55,
 	cfgFile = "ButoAutoFarm_Mobile960x540_Configs.json",
 	waypoints = {
 		Vector3.new(434.0, 220.2, -88.1), Vector3.new(806.4, 239.3, 78.6), Vector3.new(1209.5, 256.6, -98.9),
@@ -69,6 +70,7 @@ local S = {
 	pendingReward = nil, pendingRewardObj = nil, pendingRewardToken = 0,
 	collisionDisabled = false, fpsEnabled = false, orig = {}, fpsQueue = {}, fpsQueueIdx = 1, fpsWorkerRunning = false,
 	logDelaySig = nil, logDelayClock = 0, respawnWaitUntil = 0, respawnWaitReason = "", deadFlagged = false,
+	lastAntiAfk = 0,
 	wp = { index = 1, savedIndex = 1, lastVisited = 1, clearedAt = nil, delayUntil = 0, delayReason = "", armedLast = false, lastEnemyModel = nil, lastEnemyHum = nil, lastSpawnResume = 0 },
 	srigala = { model = nil, hum = nil, resumeIndex = nil },
 	durgaWatch = { lastAksi = nil, lastAksiDur = nil, lastDodge = 0 },
@@ -82,7 +84,7 @@ local S_PERF = {
 }
 
 local M = {
-	conn = {}, charConn = {}, subCtrls = {}, expParts = {}, savedCollide = {},
+	conn = {}, charConn = {}, afkConn = {}, subCtrls = {}, expParts = {}, savedCollide = {},
 	enemyCache = {}, trackedHum = {}, fpsEffects = {}, fpsVeg = {}, fpsMats = {},
 	hookedReward = setmetatable({}, { __mode = "k" }), cfgs = { activeName = "Default", items = {} },
 }
@@ -620,6 +622,37 @@ local function triggerAttack(tool)
 	tapPos(C.kerisPos, true)
 end
 
+local function sendAntiAfkPing()
+	if S.closed or not C.antiAfkEnabled then return end
+	S.lastAntiAfk = os.clock()
+	pcall(function()
+		local vu = rawget(_G, "VirtualUser") or (typeof(getgenv) == "function" and getgenv().VirtualUser)
+		if vu and vu.CaptureController and vu.ClickButton2 then
+			vu:CaptureController()
+			vu:ClickButton2(Vector2.zero)
+		end
+	end)
+	tapPos(C.kerisPos, true)
+end
+
+local function initAntiAfk()
+	for _, c in ipairs(M.afkConn) do pcall(function() c:Disconnect() end) end
+	table.clear(M.afkConn)
+	table.insert(M.afkConn, player.Idled:Connect(function()
+		if not S.closed and C.antiAfkEnabled then
+			sendAntiAfkPing()
+		end
+	end))
+	task.spawn(function()
+		while not S.closed do
+			if C.antiAfkEnabled and (os.clock() - (S.lastAntiAfk or 0)) >= (tonumber(C.antiAfkInterval) or 55) then
+				sendAntiAfkPing()
+			end
+			task.wait(5)
+		end
+	end)
+end
+
 local function mountGui(sg)
 	local gh = (typeof(gethui) == "function") and gethui() or nil
 	for _, parent in ipairs({ playerGui, gh, game:GetService("CoreGui") }) do
@@ -743,13 +776,14 @@ UI.hPlus = Instance.new("TextButton"); UI.hPlus.Size = UDim2.new(0.22, -2, 0, C.
 local bSima = makeCard("Tele Arena Sima", 44, 2, Color3.fromRGB(255, 175, 115), true)
 UI.teleSimaBtn = Instance.new("TextButton"); UI.teleSimaBtn.Size = UDim2.new(1, 0, 0, C.btnH); UI.teleSimaBtn.BackgroundColor3 = Color3.fromRGB(185, 92, 42); UI.teleSimaBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.teleSimaBtn.Text = "TP ke Arena Sima"; UI.teleSimaBtn.Font = Enum.Font.SourceSansBold; UI.teleSimaBtn.TextSize = C.txtSz; UI.teleSimaBtn.ZIndex = 14; UI.teleSimaBtn.Parent = bSima; corner(UI.teleSimaBtn, 4)
 
-local bFps = makeCard("FPS Boost & Fitur", 98, 3, Color3.fromRGB(130, 200, 255), false)
+local bFps = makeCard("FPS Boost & Fitur", 116, 3, Color3.fromRGB(130, 200, 255), false)
 UI.fpsBtn = Instance.new("TextButton"); UI.fpsBtn.Size = UDim2.new(0.62, -1, 0, 18); UI.fpsBtn.Position = UDim2.new(0, 0, 0, 0); UI.fpsBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 86); UI.fpsBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.fpsBtn.Text = "FPS Boost: OFF"; UI.fpsBtn.Font = Enum.Font.SourceSansBold; UI.fpsBtn.TextSize = C.txtSz; UI.fpsBtn.ZIndex = 14; UI.fpsBtn.Parent = bFps; corner(UI.fpsBtn, 3)
 UI.hijauAtkBtn = Instance.new("TextButton"); UI.hijauAtkBtn.Size = UDim2.new(0.38, -1, 0, 18); UI.hijauAtkBtn.Position = UDim2.new(0.62, 1, 0, 0); UI.hijauAtkBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.hijauAtkBtn.Font = Enum.Font.SourceSansBold; UI.hijauAtkBtn.TextSize = C.txtSz; UI.hijauAtkBtn.ZIndex = 14; UI.hijauAtkBtn.Parent = bFps; corner(UI.hijauAtkBtn, 3)
 UI.dodgeTgl = Instance.new("TextButton"); UI.dodgeTgl.Size = UDim2.new(0.5, -1, 0, 18); UI.dodgeTgl.Position = UDim2.new(0, 0, 0, 21); UI.dodgeTgl.TextColor3 = Color3.fromRGB(255, 255, 255); UI.dodgeTgl.Font = Enum.Font.SourceSansBold; UI.dodgeTgl.TextSize = C.txtSz; UI.dodgeTgl.ZIndex = 14; UI.dodgeTgl.Parent = bFps; corner(UI.dodgeTgl, 3)
 UI.ultTgl = Instance.new("TextButton"); UI.ultTgl.Size = UDim2.new(0.5, -1, 0, 18); UI.ultTgl.Position = UDim2.new(0.5, 1, 0, 21); UI.ultTgl.TextColor3 = Color3.fromRGB(255, 255, 255); UI.ultTgl.Font = Enum.Font.SourceSansBold; UI.ultTgl.TextSize = C.txtSz; UI.ultTgl.ZIndex = 14; UI.ultTgl.Parent = bFps; corner(UI.ultTgl, 3)
 UI.hbTgl = Instance.new("TextButton"); UI.hbTgl.Size = UDim2.new(0.5, -1, 0, 18); UI.hbTgl.Position = UDim2.new(0, 0, 0, 42); UI.hbTgl.TextColor3 = Color3.fromRGB(255, 255, 255); UI.hbTgl.Font = Enum.Font.SourceSansBold; UI.hbTgl.TextSize = C.txtSz; UI.hbTgl.ZIndex = 14; UI.hbTgl.Parent = bFps; corner(UI.hbTgl, 3)
 UI.resetUiBtn = Instance.new("TextButton"); UI.resetUiBtn.Size = UDim2.new(0.5, -1, 0, 18); UI.resetUiBtn.Position = UDim2.new(0.5, 1, 0, 42); UI.resetUiBtn.BackgroundColor3 = Color3.fromRGB(78, 72, 118); UI.resetUiBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UI.resetUiBtn.Text = "Reset UI"; UI.resetUiBtn.Font = Enum.Font.SourceSansBold; UI.resetUiBtn.TextSize = C.txtSz; UI.resetUiBtn.ZIndex = 14; UI.resetUiBtn.Parent = bFps; corner(UI.resetUiBtn, 3)
+UI.afkTgl = Instance.new("TextButton"); UI.afkTgl.Size = UDim2.new(1, 0, 0, 18); UI.afkTgl.Position = UDim2.new(0, 0, 0, 63); UI.afkTgl.TextColor3 = Color3.fromRGB(255, 255, 255); UI.afkTgl.Font = Enum.Font.SourceSansBold; UI.afkTgl.TextSize = C.txtSz; UI.afkTgl.ZIndex = 14; UI.afkTgl.Parent = bFps; corner(UI.afkTgl, 3)
 
 local bCfg = makeCard("Config", 116, 4, Color3.fromRGB(130, 220, 175), false)
 UI.cfgBox = Instance.new("TextBox"); UI.cfgBox.Size = UDim2.new(1, 0, 0, 18); UI.cfgBox.BackgroundColor3 = Color3.fromRGB(42, 42, 56); UI.cfgBox.TextColor3 = Color3.fromRGB(255, 255, 255); UI.cfgBox.Text = "Default"; UI.cfgBox.ClearTextOnFocus = false; UI.cfgBox.Font = Enum.Font.SourceSans; UI.cfgBox.TextSize = C.txtSz; UI.cfgBox.ZIndex = 14; UI.cfgBox.Parent = bCfg; corner(UI.cfgBox, 3)
@@ -811,12 +845,17 @@ local function syncHijauAtkBtn()
 	paintToggle(UI.hijauAtkBtn, "Atk", S.hijauAttack)
 end
 
+local function syncAfkBtn()
+	paintToggle(UI.afkTgl, "AFK", C.antiAfkEnabled)
+end
+
 local function syncFeatureToggles()
 	paintToggle(UI.dodgeTgl, "Dodge", C.autoDodge)
 	paintToggle(UI.ultTgl, "Ult", C.autoUlt)
 	paintToggle(UI.hbTgl, "HB", C.expandHb)
 	syncPvpAtkBtn()
 	syncHijauAtkBtn()
+	syncAfkBtn()
 end
 
 local function syncFpsBtn()
@@ -1163,7 +1202,7 @@ local function packCfg()
 		autoUltEnabled = C.autoUlt, ultCooldown = C.ultCd, ultKeyName = C.ultKey.Name,
 		autoDodgeEnabled = C.autoDodge, dodgeKeyName = C.dodgeKey.Name,
 		expandHitboxEnabled = C.expandHb, hitboxExpandX = C.hbSize.X, hitboxExpandY = C.hbSize.Y, hitboxExpandZ = C.hbSize.Z,
-		fpsBoostEnabled = S.fpsEnabled,
+		fpsBoostEnabled = S.fpsEnabled, antiAfkEnabled = C.antiAfkEnabled,
 	}
 end
 
@@ -1190,6 +1229,7 @@ local function applyCfg(d)
 	if type(d.expandHitboxEnabled) == "boolean" then C.expandHb = d.expandHitboxEnabled end
 	if type(d.hitboxExpandX) == "number" and type(d.hitboxExpandY) == "number" and type(d.hitboxExpandZ) == "number" then C.hbSize = Vector3.new(math.clamp(d.hitboxExpandX, 4, 40), math.clamp(d.hitboxExpandY, 4, 40), math.clamp(d.hitboxExpandZ, 4, 40)) end
 	if type(d.fpsBoostEnabled) == "boolean" then F.applyFps(d.fpsBoostEnabled) end
+	if type(d.antiAfkEnabled) == "boolean" then C.antiAfkEnabled = d.antiAfkEnabled end
 	syncFeatureToggles()
 end
 
@@ -2031,6 +2071,14 @@ onClick(UI.hbTgl, function()
 	setStatus(C.expandHb and "Expand Hitbox: ON" or "Expand Hitbox: OFF")
 end)
 
+onClick(UI.afkTgl, function()
+	if S.closed then return end
+	C.antiAfkEnabled = not C.antiAfkEnabled
+	syncAfkBtn()
+	if C.antiAfkEnabled then sendAntiAfkPing() end
+	setStatus(C.antiAfkEnabled and "Anti-AFK: ON" or "Anti-AFK: OFF")
+end)
+
 onClick(UI.resetUiBtn, function()
 	if S.closed then return end
 	resetUiPositions()
@@ -2049,7 +2097,7 @@ onClick(UI.closeBtn, function()
 	if S.closed then return end
 	tickDur(); clearRespawnHold(); resetBatch(); S.closed = true; S.running = false; S.activeModel = nil; S.activePart = nil; S.minimizedMode = false
 	setFarmCollide(player.Character, false); clearHb(); if S.fpsEnabled then F.applyFps(false) end
-	for _, lst in ipairs({ M.charConn, M.conn }) do for _, c in ipairs(lst) do pcall(function() c:Disconnect() end) end; table.clear(lst) end
+	for _, lst in ipairs({ M.charConn, M.conn, M.afkConn }) do for _, c in ipairs(lst) do pcall(function() c:Disconnect() end) end; table.clear(lst) end
 	pcall(function() UI.gui:Destroy() end)
 end)
 
@@ -2209,10 +2257,11 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	else S.activeModel = nil; S.activePart = nil; updHeight(nil); hrp.Anchored = false end
 end))
 
+initAntiAfk()
 task.spawn(scanEnemies)
 xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); syncFeatureToggles(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala)")
+	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala + Anti-AFK)")
 end, function(err) warn("[BUTO-PVP] Init error: " .. tostring(err)) end)
