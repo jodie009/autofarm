@@ -1,5 +1,5 @@
 --!nocheck
-pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala + Anti-AFK + Polished UI)...") end)
+pcall(function() print("[BUTO-PVP] Memulai skrip FULL Mobile 960x540 (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala + Anti-AFK + Crafted UI v2)...") end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -16,31 +16,30 @@ local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 15)
 
 local THEME = {
-	bgMain = Color3.fromRGB(18, 20, 28),
-	bgTitle = Color3.fromRGB(28, 31, 43),
-	bgTabBar = Color3.fromRGB(23, 25, 35),
-	bgCard = Color3.fromRGB(26, 29, 40),
-	bgInput = Color3.fromRGB(36, 40, 55),
-	bgSubPanel = Color3.fromRGB(20, 22, 31),
-	strokeSubtle = Color3.fromRGB(58, 64, 88),
-	strokeAccent = Color3.fromRGB(92, 118, 178),
-	textPrimary = Color3.fromRGB(244, 246, 252),
-	textMuted = Color3.fromRGB(165, 172, 194),
-	btnIdle = Color3.fromRGB(44, 49, 68),
-	btnHover = Color3.fromRGB(58, 65, 90),
-	btnOn = Color3.fromRGB(28, 148, 96),
-	btnOnHover = Color3.fromRGB(36, 172, 114),
-	btnOff = Color3.fromRGB(138, 44, 56),
-	btnOffHover = Color3.fromRGB(164, 54, 68),
-	btnBlue = Color3.fromRGB(48, 108, 196),
-	btnAmber = Color3.fromRGB(186, 126, 34),
-	btnPurple = Color3.fromRGB(84, 72, 142),
+	bgMain = Color3.fromRGB(15, 17, 24),
+	bgTitle = Color3.fromRGB(24, 27, 38),
+	bgTabBar = Color3.fromRGB(20, 22, 31),
+	bgCard = Color3.fromRGB(23, 26, 36),
+	bgInput = Color3.fromRGB(32, 36, 50),
+	bgSubPanel = Color3.fromRGB(17, 19, 27),
+	strokeSubtle = Color3.fromRGB(62, 69, 96),
+	strokeAccent = Color3.fromRGB(104, 134, 204),
+	strokeActive = Color3.fromRGB(92, 232, 162),
+	strokeDanger = Color3.fromRGB(238, 102, 118),
+	textPrimary = Color3.fromRGB(246, 248, 255),
+	textMuted = Color3.fromRGB(162, 170, 194),
+	btnIdle = Color3.fromRGB(40, 45, 63),
+	btnOn = Color3.fromRGB(24, 138, 90),
+	btnOff = Color3.fromRGB(132, 40, 52),
+	btnBlue = Color3.fromRGB(44, 102, 188),
+	btnAmber = Color3.fromRGB(178, 118, 30),
+	btnPurple = Color3.fromRGB(82, 68, 146),
 }
 
 local C = {
-	refW = 960, refH = 540, panelW = 210, minH = 116, maxH = 490,
+	refW = 960, refH = 540, panelW = 212, minH = 118, maxH = 492,
 	titleH = 26, tabH = 24, cardGap = 5, hdrH = 16, btnH = 22, rowGap = 4, colGap = 4, txtSz = 11,
-	defMiniX = 10, defMiniY = 34, defHistX = 226, defHistY = 34,
+	defMiniX = 10, defMiniY = 34, defHistX = 228, defHistY = 34,
 	spawnPos = Vector3.new(0.0, 204.5, 0.0), simaPos = Vector3.new(0.0, 400.0, 4200.0),
 	spawnRadius = 45, wpScanRadius = 300, wpArriveDist = 22, wpClearDelay = 2.5,
 	tpDelayDur = 11.5, durgaHoldDur = 76.0, spawnResumeCd = 1.5, respawnEquipDelay = 2.0,
@@ -273,57 +272,112 @@ end
 
 local function setStatus(txt) if type(txt) == "string" and txt ~= "" then S.statusLine = txt end; if F.renderStatus then F.renderStatus() end end
 
-local function styleButton(btn, opts)
-	if not btn then return end
+local function styleSurface(inst, opts)
+	if not inst then return nil, nil end
 	opts = opts or {}
-	local stroke = btn:FindFirstChildOfClass("UIStroke") or Instance.new("UIStroke")
+	local stroke = inst:FindFirstChildOfClass("UIStroke") or Instance.new("UIStroke")
 	stroke.Color = opts.strokeColor or THEME.strokeSubtle
 	stroke.Thickness = opts.strokeThickness or 1
 	stroke.Transparency = opts.strokeTransparency or 0.35
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = btn
+	stroke.Parent = inst
 
-	if btn:IsA("TextButton") or btn:IsA("ImageButton") then
-		btn.AutoButtonColor = false
-		local baseCol = btn.BackgroundColor3
-		local hoverCol = opts.hoverColor or baseCol:Lerp(Color3.fromRGB(255, 255, 255), 0.14)
-		local pressCol = opts.pressColor or baseCol:Lerp(Color3.fromRGB(0, 0, 0), 0.18)
-		local twInfo = TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local topLine = nil
+	if opts.topHighlight and (inst:IsA("TextButton") or inst:IsA("ImageButton") or inst:IsA("Frame")) then
+		topLine = inst:FindFirstChild("TopHighlight") or Instance.new("Frame")
+		topLine.Name = "TopHighlight"
+		topLine.Size = UDim2.new(1, -6, 0, 1)
+		topLine.Position = UDim2.new(0, 3, 0, 1)
+		topLine.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		topLine.BackgroundTransparency = opts.topAlpha or 0.86
+		topLine.BorderSizePixel = 0
+		topLine.ZIndex = (inst.ZIndex or 10) + 1
+		topLine.Parent = inst
+	end
 
-		btn:SetAttribute("BaseColor", baseCol)
-		table.insert(M.conn, btn.MouseEnter:Connect(function()
-			if S.closed or not btn.Active then return end
-			local curBase = btn:GetAttribute("BaseColor") or btn.BackgroundColor3
-			pcall(function() TweenService:Create(btn, twInfo, { BackgroundColor3 = curBase:Lerp(Color3.fromRGB(255, 255, 255), 0.14) }):Play() end)
-			pcall(function() TweenService:Create(stroke, twInfo, { Transparency = 0.1 }):Play() end)
-		end))
-		table.insert(M.conn, btn.MouseLeave:Connect(function()
-			if S.closed then return end
-			local curBase = btn:GetAttribute("BaseColor") or btn.BackgroundColor3
-			pcall(function() TweenService:Create(btn, twInfo, { BackgroundColor3 = curBase }):Play() end)
-			pcall(function() TweenService:Create(stroke, twInfo, { Transparency = opts.strokeTransparency or 0.35 }):Play() end)
-		end))
-		table.insert(M.conn, btn.InputBegan:Connect(function(inp)
-			if S.closed or not btn.Active then return end
-			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-				local curBase = btn:GetAttribute("BaseColor") or btn.BackgroundColor3
-				pcall(function() TweenService:Create(btn, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = curBase:Lerp(Color3.fromRGB(0, 0, 0), 0.18) }):Play() end)
+	local uiScale = nil
+	if opts.scaleOnPress and (inst:IsA("TextButton") or inst:IsA("ImageButton")) then
+		uiScale = inst:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+		uiScale.Scale = 1
+		uiScale.Parent = inst
+	end
+
+	if inst:IsA("TextButton") or inst:IsA("ImageButton") then
+		inst.AutoButtonColor = false
+		local baseCol = inst.BackgroundColor3
+		local twFast = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local twSmooth = TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+		inst:SetAttribute("BaseColor", baseCol)
+		inst:SetAttribute("StrokeActive", false)
+
+		table.insert(M.conn, inst.MouseEnter:Connect(function()
+			if S.closed or not inst.Active then return end
+			local curBase = inst:GetAttribute("BaseColor") or inst.BackgroundColor3
+			pcall(function() TweenService:Create(inst, twSmooth, { BackgroundColor3 = curBase:Lerp(Color3.fromRGB(255, 255, 255), 0.15) }):Play() end)
+			if not inst:GetAttribute("StrokeActive") then
+				pcall(function() TweenService:Create(stroke, twSmooth, { Transparency = 0.08 }):Play() end)
+			end
+			if topLine then
+				pcall(function() TweenService:Create(topLine, twSmooth, { BackgroundTransparency = 0.72 }):Play() end)
 			end
 		end))
-		table.insert(M.conn, btn.InputEnded:Connect(function(inp)
+
+		table.insert(M.conn, inst.MouseLeave:Connect(function()
+			if S.closed then return end
+			local curBase = inst:GetAttribute("BaseColor") or inst.BackgroundColor3
+			pcall(function() TweenService:Create(inst, twSmooth, { BackgroundColor3 = curBase }):Play() end)
+			if not inst:GetAttribute("StrokeActive") then
+				pcall(function() TweenService:Create(stroke, twSmooth, { Transparency = opts.strokeTransparency or 0.35 }):Play() end)
+			end
+			if topLine then
+				pcall(function() TweenService:Create(topLine, twSmooth, { BackgroundTransparency = opts.topAlpha or 0.86 }):Play() end)
+			end
+			if uiScale then
+				pcall(function() TweenService:Create(uiScale, twFast, { Scale = 1 }):Play() end)
+			end
+		end))
+
+		table.insert(M.conn, inst.InputBegan:Connect(function(inp)
+			if S.closed or not inst.Active then return end
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+				local curBase = inst:GetAttribute("BaseColor") or inst.BackgroundColor3
+				pcall(function() TweenService:Create(inst, twFast, { BackgroundColor3 = curBase:Lerp(Color3.fromRGB(0, 0, 0), 0.22) }):Play() end)
+				if uiScale then
+					pcall(function() TweenService:Create(uiScale, twFast, { Scale = 0.965 }):Play() end)
+				end
+			end
+		end))
+
+		table.insert(M.conn, inst.InputEnded:Connect(function(inp)
 			if S.closed then return end
 			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-				local curBase = btn:GetAttribute("BaseColor") or btn.BackgroundColor3
-				pcall(function() TweenService:Create(btn, twInfo, { BackgroundColor3 = curBase }):Play() end)
+				local curBase = inst:GetAttribute("BaseColor") or inst.BackgroundColor3
+				pcall(function() TweenService:Create(inst, twSmooth, { BackgroundColor3 = curBase }):Play() end)
+				if uiScale then
+					pcall(function() TweenService:Create(uiScale, twSmooth, { Scale = 1 }):Play() end)
+				end
 			end
 		end))
 	end
+
+	return stroke, topLine
 end
 
-local function setBtnColor(btn, col)
+local function setBtnState(btn, col, activeStrokeCol)
 	if not btn or not btn.Parent then return end
 	btn:SetAttribute("BaseColor", col)
-	pcall(function() TweenService:Create(btn, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = col }):Play() end)
+	pcall(function() TweenService:Create(btn, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = col }):Play() end)
+	local stroke = btn:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		if activeStrokeCol then
+			btn:SetAttribute("StrokeActive", true)
+			pcall(function() TweenService:Create(stroke, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Color = activeStrokeCol, Transparency = 0.12 }):Play() end)
+		else
+			btn:SetAttribute("StrokeActive", false)
+			pcall(function() TweenService:Create(stroke, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Color = THEME.strokeSubtle, Transparency = 0.42 }):Play() end)
+		end
+	end
 end
 
 local function onClick(btn, fn)
@@ -756,40 +810,45 @@ local function pad(inst, px, py)
 end
 
 UI.frame = Instance.new("Frame")
-UI.frame.Size = UDim2.fromOffset(C.panelW, 156); UI.frame.AnchorPoint = Vector2.new(0.5, 0.5); UI.frame.Position = UDim2.new(0.5, 0, 0.5, 0)
-UI.frame.BackgroundColor3 = THEME.bgMain; UI.frame.BorderSizePixel = 0; UI.frame.Active = true; UI.frame.ZIndex = 10; UI.frame.Parent = UI.gui; corner(UI.frame, 7)
-styleButton(UI.frame, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.25 })
+UI.frame.Size = UDim2.fromOffset(C.panelW, 158); UI.frame.AnchorPoint = Vector2.new(0.5, 0.5); UI.frame.Position = UDim2.new(0.5, 0, 0.5, 0)
+UI.frame.BackgroundColor3 = THEME.bgMain; UI.frame.BorderSizePixel = 0; UI.frame.Active = true; UI.frame.ZIndex = 10; UI.frame.Parent = UI.gui; corner(UI.frame, 8)
+styleSurface(UI.frame, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.22, topHighlight = true, topAlpha = 0.88 })
 
 UI.titleBar = Instance.new("Frame")
-UI.titleBar.Size = UDim2.new(1, 0, 0, C.titleH); UI.titleBar.BackgroundColor3 = THEME.bgTitle; UI.titleBar.BorderSizePixel = 0; UI.titleBar.ZIndex = 11; UI.titleBar.Parent = UI.frame; corner(UI.titleBar, 7)
+UI.titleBar.Size = UDim2.new(1, 0, 0, C.titleH); UI.titleBar.BackgroundColor3 = THEME.bgTitle; UI.titleBar.BorderSizePixel = 0; UI.titleBar.ZIndex = 11; UI.titleBar.Parent = UI.frame; corner(UI.titleBar, 8)
+styleSurface(UI.titleBar, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.65, topHighlight = true, topAlpha = 0.84 })
+
+local titleAccent = Instance.new("Frame")
+titleAccent.Size = UDim2.fromOffset(3, 12); titleAccent.Position = UDim2.new(0, 7, 0.5, -6)
+titleAccent.BackgroundColor3 = THEME.strokeAccent; titleAccent.BorderSizePixel = 0; titleAccent.ZIndex = 12; titleAccent.Parent = UI.titleBar; corner(titleAccent, 2)
 
 UI.title = Instance.new("TextLabel")
-UI.title.Size = UDim2.new(1, -48, 1, 0); UI.title.Position = UDim2.new(0, 8, 0, 0); UI.title.BackgroundTransparency = 1
+UI.title.Size = UDim2.new(1, -56, 1, 0); UI.title.Position = UDim2.new(0, 14, 0, 0); UI.title.BackgroundTransparency = 1
 UI.title.TextColor3 = THEME.textPrimary; UI.title.Text = "Buto Menu · 960x540"; UI.title.TextXAlignment = Enum.TextXAlignment.Left
 UI.title.Font = Enum.Font.SourceSansBold; UI.title.TextSize = C.txtSz + 1; UI.title.ZIndex = 12; UI.title.Parent = UI.titleBar
 
 local function topBtn(txt, xOff, col)
 	local b = Instance.new("TextButton"); b.Size = UDim2.fromOffset(18, C.titleH - 6); b.Position = UDim2.new(1, xOff, 0, 3)
 	b.BackgroundColor3 = col; b.TextColor3 = THEME.textPrimary; b.Text = txt; b.Font = Enum.Font.SourceSansBold; b.TextSize = C.txtSz; b.ZIndex = 12; b.Parent = UI.titleBar; corner(b, 4)
-	styleButton(b, { strokeTransparency = 0.45 }); return b
+	styleSurface(b, { strokeTransparency = 0.42, topHighlight = true, topAlpha = 0.82, scaleOnPress = true }); return b
 end
 UI.miniBtn = topBtn("-", -42, THEME.btnIdle); UI.closeBtn = topBtn("X", -21, THEME.btnOff)
 
 UI.restoreBtn = Instance.new("TextButton")
-UI.restoreBtn.Size = UDim2.fromOffset(78, 28); UI.restoreBtn.Position = UDim2.new(0.5, 0, 0, 8); UI.restoreBtn.AnchorPoint = Vector2.new(0.5, 0)
+UI.restoreBtn.Size = UDim2.fromOffset(82, 28); UI.restoreBtn.Position = UDim2.new(0.5, 0, 0, 8); UI.restoreBtn.AnchorPoint = Vector2.new(0.5, 0)
 UI.restoreBtn.BackgroundColor3 = THEME.bgTitle; UI.restoreBtn.TextColor3 = THEME.textPrimary; UI.restoreBtn.Text = "Buto Menu"
 UI.restoreBtn.Font = Enum.Font.SourceSansBold; UI.restoreBtn.TextSize = C.txtSz; UI.restoreBtn.Visible = false; UI.restoreBtn.ZIndex = 50; UI.restoreBtn.Parent = UI.gui; corner(UI.restoreBtn, 6)
-styleButton(UI.restoreBtn, { strokeColor = THEME.strokeAccent, strokeTransparency = 0.3 })
+styleSurface(UI.restoreBtn, { strokeColor = THEME.strokeAccent, strokeTransparency = 0.25, topHighlight = true, topAlpha = 0.85, scaleOnPress = true })
 
 UI.menuBar = Instance.new("Frame")
 UI.menuBar.Size = UDim2.new(1, -8, 0, C.tabH); UI.menuBar.Position = UDim2.new(0, 4, 0, C.titleH + 3)
 UI.menuBar.BackgroundColor3 = THEME.bgTabBar; UI.menuBar.BorderSizePixel = 0; UI.menuBar.ZIndex = 11; UI.menuBar.Parent = UI.frame; corner(UI.menuBar, 5)
-styleButton(UI.menuBar, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.5 })
+styleSurface(UI.menuBar, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.55 })
 
 local function tabBtn(txt, w, xs, xo)
 	local b = Instance.new("TextButton"); b.Size = UDim2.new(w, -2, 1, -4); b.Position = UDim2.new(xs, xo, 0, 2)
 	b.BackgroundColor3 = THEME.btnIdle; b.TextColor3 = THEME.textPrimary; b.Text = txt; b.Font = Enum.Font.SourceSansBold; b.TextSize = C.txtSz; b.ZIndex = 12; b.Parent = UI.menuBar; corner(b, 4)
-	styleButton(b, { strokeTransparency = 0.5 }); return b
+	styleSurface(b, { strokeTransparency = 0.45, topHighlight = true, topAlpha = 0.84, scaleOnPress = true }); return b
 end
 UI.hijauBtn = tabBtn("Hijau", 0.30, 0, 2); UI.tengahBtn = tabBtn("Tengah", 0.30, 0.30, 1); UI.hutanBtn = tabBtn("Hutan", 0.40, 0.60, 1)
 
@@ -803,15 +862,18 @@ local function makeCard(titleTxt, expH, order, accCol, startExpanded)
 	local colH, collapsed = C.hdrH + 8, (startExpanded ~= true)
 	local card = Instance.new("Frame"); card.Size = UDim2.new(1, -2, 0, collapsed and colH or expH)
 	card.BackgroundColor3 = THEME.bgCard; card.BorderSizePixel = 0; card.LayoutOrder = order; card.ClipsDescendants = true; card.ZIndex = 12; card.Parent = UI.mainContent; corner(card, 6); pad(card, 5, 4)
-	styleButton(card, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.45 })
+	styleSurface(card, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.45, topHighlight = true, topAlpha = 0.9 })
 
-	local hdr = Instance.new("TextLabel"); hdr.Size = UDim2.new(1, -22, 0, C.hdrH); hdr.BackgroundTransparency = 1; hdr.TextColor3 = accCol; hdr.Text = titleTxt
+	local bar = Instance.new("Frame"); bar.Size = UDim2.fromOffset(2, C.hdrH - 4); bar.Position = UDim2.new(0, 0, 0, 2)
+	bar.BackgroundColor3 = accCol; bar.BorderSizePixel = 0; bar.ZIndex = 13; bar.Parent = card; corner(bar, 2)
+
+	local hdr = Instance.new("TextLabel"); hdr.Size = UDim2.new(1, -26, 0, C.hdrH); hdr.Position = UDim2.new(0, 6, 0, 0); hdr.BackgroundTransparency = 1; hdr.TextColor3 = accCol; hdr.Text = titleTxt
 	hdr.TextXAlignment = Enum.TextXAlignment.Left; hdr.Font = Enum.Font.SourceSansBold; hdr.TextSize = C.txtSz; hdr.ZIndex = 13; hdr.Parent = card
 
 	local btn = Instance.new("TextButton"); btn.Size = UDim2.fromOffset(18, C.hdrH); btn.Position = UDim2.new(1, -18, 0, 0)
 	btn.BackgroundColor3 = THEME.btnIdle; btn.TextColor3 = THEME.textPrimary; btn.Text = collapsed and "+" or "-"
 	btn.Font = Enum.Font.SourceSansBold; btn.TextSize = C.txtSz; btn.ZIndex = 14; btn.Parent = card; corner(btn, 4)
-	styleButton(btn, { strokeTransparency = 0.45 })
+	styleSurface(btn, { strokeTransparency = 0.42, topHighlight = true, topAlpha = 0.84, scaleOnPress = true })
 
 	local body = Instance.new("Frame"); body.Size = UDim2.new(1, 0, 1, -(C.hdrH + 4)); body.Position = UDim2.new(0, 0, 0, C.hdrH + 4)
 	body.BackgroundTransparency = 1; body.Visible = not collapsed; body.ZIndex = 13; body.Parent = card
@@ -858,11 +920,11 @@ local function makeActionBtn(parent, pos, size, txt, bgCol, txtSz)
 	b.ZIndex = 14
 	b.Parent = parent
 	corner(b, 4)
-	styleButton(b, { strokeTransparency = 0.4 })
+	styleSurface(b, { strokeTransparency = 0.4, topHighlight = true, topAlpha = 0.84, scaleOnPress = true })
 	return b
 end
 
--- Card 1: Auto Farm, PVP & Atas (2 baris * 22px + gap 4px + pad 8px = 56px body -> 78px expH)
+-- Card 1: Auto Farm, PVP & Atas
 local bFarm = makeCard("Auto Farm, PVP & Atas", 80, 1, Color3.fromRGB(134, 222, 168), false)
 local r2 = C.btnH + C.rowGap
 UI.toggleBtn = makeActionBtn(bFarm, UDim2.new(0, 0, 0, 0), UDim2.new(0.56, -2, 0, C.btnH), "Farm: OFF", THEME.btnOff)
@@ -873,15 +935,15 @@ UI.hLabel = Instance.new("TextLabel")
 UI.hLabel.Size = UDim2.new(0.56, -2, 0, C.btnH); UI.hLabel.Position = UDim2.new(0.22, 1, 0, r2)
 UI.hLabel.BackgroundColor3 = THEME.bgInput; UI.hLabel.TextColor3 = THEME.textPrimary
 UI.hLabel.Text = "Atas: 9"; UI.hLabel.Font = Enum.Font.SourceSansBold; UI.hLabel.TextSize = C.txtSz; UI.hLabel.ZIndex = 14; UI.hLabel.Parent = bFarm; corner(UI.hLabel, 4)
-styleButton(UI.hLabel, { strokeTransparency = 0.55 })
+styleSurface(UI.hLabel, { strokeTransparency = 0.55 })
 
 UI.hPlus = makeActionBtn(bFarm, UDim2.new(0.78, 2, 0, r2), UDim2.new(0.22, -2, 0, C.btnH), "+", THEME.btnIdle, C.txtSz + 2)
 
--- Card 2: Tele Arena Sima (1 baris * 22px + pad 8px + hdr 16px = 52px)
+-- Card 2: Tele Arena Sima
 local bSima = makeCard("Tele Arena Sima", 52, 2, Color3.fromRGB(255, 178, 118), true)
 UI.teleSimaBtn = makeActionBtn(bSima, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, C.btnH), "TP ke Arena Sima", THEME.btnAmber)
 
--- Card 3: FPS Boost & Fitur (4 baris * 20px + 3 * gap 4px = 92px body + hdr 16px + pad 8px = 116px)
+-- Card 3: FPS Boost & Fitur
 local bFps = makeCard("FPS Boost & Fitur", 118, 3, Color3.fromRGB(128, 202, 255), false)
 local fH, fG = 20, 4
 local fR1, fR2, fR3 = (fH + fG), (fH + fG) * 2, (fH + fG) * 3
@@ -896,14 +958,14 @@ UI.afkTgl = makeActionBtn(bFps, UDim2.new(0, 0, 0, fR3), UDim2.new(1, 0, 0, fH),
 -- Card 4: Config
 local bCfg = makeCard("Config", 122, 4, Color3.fromRGB(130, 220, 175), false)
 UI.cfgBox = Instance.new("TextBox"); UI.cfgBox.Size = UDim2.new(1, 0, 0, 19); UI.cfgBox.BackgroundColor3 = THEME.bgInput; UI.cfgBox.TextColor3 = THEME.textPrimary; UI.cfgBox.Text = "Default"; UI.cfgBox.ClearTextOnFocus = false; UI.cfgBox.Font = Enum.Font.SourceSans; UI.cfgBox.TextSize = C.txtSz; UI.cfgBox.ZIndex = 14; UI.cfgBox.Parent = bCfg; corner(UI.cfgBox, 4)
-styleButton(UI.cfgBox, { strokeTransparency = 0.5 })
+styleSurface(UI.cfgBox, { strokeTransparency = 0.5 })
 
 UI.saveCfg = makeActionBtn(bCfg, UDim2.new(0, 0, 0, 23), UDim2.new(0.34, -2, 0, 19), "Save", THEME.btnOn)
 UI.editCfg = makeActionBtn(bCfg, UDim2.new(0.34, 1, 0, 23), UDim2.new(0.33, -2, 0, 19), "Edit", THEME.btnAmber)
 UI.delCfg = makeActionBtn(bCfg, UDim2.new(0.67, 2, 0, 23), UDim2.new(0.33, -2, 0, 19), "Del", THEME.btnOff)
 
 UI.cfgScroll = Instance.new("ScrollingFrame"); UI.cfgScroll.Size = UDim2.new(1, 0, 1, -46); UI.cfgScroll.Position = UDim2.new(0, 0, 0, 46); UI.cfgScroll.BackgroundColor3 = THEME.bgSubPanel; UI.cfgScroll.BorderSizePixel = 0; UI.cfgScroll.ScrollBarThickness = 2; UI.cfgScroll.ZIndex = 14; UI.cfgScroll.Parent = bCfg; corner(UI.cfgScroll, 4)
-styleButton(UI.cfgScroll, { strokeTransparency = 0.55 })
+styleSurface(UI.cfgScroll, { strokeTransparency = 0.55 })
 local cfgLay = Instance.new("UIListLayout"); cfgLay.Padding = UDim.new(0, 2); cfgLay.SortOrder = Enum.SortOrder.LayoutOrder; cfgLay.Parent = UI.cfgScroll
 
 -- Card 5: Status
@@ -911,20 +973,20 @@ local bStat = makeCard("Status", 132, 5, Color3.fromRGB(238, 198, 122), false)
 UI.infoLbl = Instance.new("TextLabel"); UI.infoLbl.Size = UDim2.new(1, 0, 0, 84); UI.infoLbl.BackgroundTransparency = 1; UI.infoLbl.TextColor3 = THEME.textPrimary; UI.infoLbl.TextXAlignment = Enum.TextXAlignment.Left; UI.infoLbl.TextYAlignment = Enum.TextYAlignment.Top; UI.infoLbl.TextWrapped = true; UI.infoLbl.Font = Enum.Font.SourceSans; UI.infoLbl.TextSize = C.txtSz; UI.infoLbl.ZIndex = 14; UI.infoLbl.Parent = bStat
 UI.histBtn = makeActionBtn(bStat, UDim2.new(0, 0, 0, 88), UDim2.new(1, 0, 0, 20), "History (0)", THEME.btnBlue)
 
-UI.miniFrame = Instance.new("Frame"); UI.miniFrame.Size = UDim2.fromOffset(C.panelW, 128); UI.miniFrame.Position = UDim2.fromOffset(C.defMiniX, C.defMiniY); UI.miniFrame.BackgroundColor3 = THEME.bgMain; UI.miniFrame.BorderSizePixel = 0; UI.miniFrame.Visible = false; UI.miniFrame.ZIndex = 20; UI.miniFrame.Parent = UI.gui; corner(UI.miniFrame, 7)
-styleButton(UI.miniFrame, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.3 })
-local mBar = Instance.new("Frame"); mBar.Size = UDim2.new(1, 0, 0, C.titleH); mBar.BackgroundColor3 = Color3.fromRGB(54, 48, 34); mBar.BorderSizePixel = 0; mBar.ZIndex = 21; mBar.Parent = UI.miniFrame; corner(mBar, 7)
+UI.miniFrame = Instance.new("Frame"); UI.miniFrame.Size = UDim2.fromOffset(C.panelW, 128); UI.miniFrame.Position = UDim2.fromOffset(C.defMiniX, C.defMiniY); UI.miniFrame.BackgroundColor3 = THEME.bgMain; UI.miniFrame.BorderSizePixel = 0; UI.miniFrame.Visible = false; UI.miniFrame.ZIndex = 20; UI.miniFrame.Parent = UI.gui; corner(UI.miniFrame, 8)
+styleSurface(UI.miniFrame, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.25, topHighlight = true, topAlpha = 0.88 })
+local mBar = Instance.new("Frame"); mBar.Size = UDim2.new(1, 0, 0, C.titleH); mBar.BackgroundColor3 = Color3.fromRGB(54, 48, 34); mBar.BorderSizePixel = 0; mBar.ZIndex = 21; mBar.Parent = UI.miniFrame; corner(mBar, 8)
 local mTit = Instance.new("TextLabel"); mTit.Size = UDim2.new(1, -12, 1, 0); mTit.Position = UDim2.new(0, 8, 0, 0); mTit.BackgroundTransparency = 1; mTit.TextColor3 = Color3.fromRGB(246, 212, 138); mTit.Text = "Live Status"; mTit.TextXAlignment = Enum.TextXAlignment.Left; mTit.Font = Enum.Font.SourceSansBold; mTit.TextSize = C.txtSz; mTit.ZIndex = 22; mTit.Parent = mBar
 UI.miniLbl = Instance.new("TextLabel"); UI.miniLbl.Size = UDim2.new(1, -12, 1, -(C.titleH + 6)); UI.miniLbl.Position = UDim2.new(0, 6, 0, C.titleH + 3); UI.miniLbl.BackgroundTransparency = 1; UI.miniLbl.TextColor3 = THEME.textPrimary; UI.miniLbl.TextXAlignment = Enum.TextXAlignment.Left; UI.miniLbl.TextYAlignment = Enum.TextYAlignment.Top; UI.miniLbl.TextWrapped = true; UI.miniLbl.Font = Enum.Font.SourceSans; UI.miniLbl.TextSize = C.txtSz; UI.miniLbl.ZIndex = 22; UI.miniLbl.Parent = UI.miniFrame
 
-UI.histFrame = Instance.new("Frame"); UI.histFrame.Size = UDim2.fromOffset(C.panelW, 202); UI.histFrame.Position = UDim2.fromOffset(C.defHistX, C.defHistY); UI.histFrame.BackgroundColor3 = THEME.bgMain; UI.histFrame.BorderSizePixel = 0; UI.histFrame.Visible = false; UI.histFrame.ZIndex = 20; UI.histFrame.Parent = UI.gui; corner(UI.histFrame, 7)
-styleButton(UI.histFrame, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.3 })
-local hBar = Instance.new("Frame"); hBar.Size = UDim2.new(1, 0, 0, C.titleH); hBar.BackgroundColor3 = THEME.bgTitle; hBar.BorderSizePixel = 0; hBar.ZIndex = 21; hBar.Parent = UI.histFrame; corner(hBar, 7)
+UI.histFrame = Instance.new("Frame"); UI.histFrame.Size = UDim2.fromOffset(C.panelW, 202); UI.histFrame.Position = UDim2.fromOffset(C.defHistX, C.defHistY); UI.histFrame.BackgroundColor3 = THEME.bgMain; UI.histFrame.BorderSizePixel = 0; UI.histFrame.Visible = false; UI.histFrame.ZIndex = 20; UI.histFrame.Parent = UI.gui; corner(UI.histFrame, 8)
+styleSurface(UI.histFrame, { strokeColor = THEME.strokeSubtle, strokeTransparency = 0.25, topHighlight = true, topAlpha = 0.88 })
+local hBar = Instance.new("Frame"); hBar.Size = UDim2.new(1, 0, 0, C.titleH); hBar.BackgroundColor3 = THEME.bgTitle; hBar.BorderSizePixel = 0; hBar.ZIndex = 21; hBar.Parent = UI.histFrame; corner(hBar, 8)
 local hTit = Instance.new("TextLabel"); hTit.Size = UDim2.new(1, -28, 1, 0); hTit.Position = UDim2.new(0, 8, 0, 0); hTit.BackgroundTransparency = 1; hTit.TextColor3 = THEME.textPrimary; hTit.Text = "History Hadiah"; hTit.TextXAlignment = Enum.TextXAlignment.Left; hTit.Font = Enum.Font.SourceSansBold; hTit.TextSize = C.txtSz; hTit.ZIndex = 22; hTit.Parent = hBar
 UI.histClose = Instance.new("TextButton"); UI.histClose.Size = UDim2.fromOffset(18, C.titleH - 6); UI.histClose.Position = UDim2.new(1, -21, 0, 3); UI.histClose.BackgroundColor3 = THEME.btnOff; UI.histClose.TextColor3 = THEME.textPrimary; UI.histClose.Text = "X"; UI.histClose.Font = Enum.Font.SourceSansBold; UI.histClose.TextSize = C.txtSz; UI.histClose.ZIndex = 22; UI.histClose.Parent = hBar; corner(UI.histClose, 4)
-styleButton(UI.histClose, { strokeTransparency = 0.45 })
+styleSurface(UI.histClose, { strokeTransparency = 0.42, topHighlight = true, topAlpha = 0.82, scaleOnPress = true })
 UI.histScroll = Instance.new("ScrollingFrame"); UI.histScroll.Size = UDim2.new(1, -8, 1, -(C.titleH + 8)); UI.histScroll.Position = UDim2.new(0, 4, 0, C.titleH + 4); UI.histScroll.BackgroundColor3 = THEME.bgSubPanel; UI.histScroll.BorderSizePixel = 0; UI.histScroll.ScrollBarThickness = 3; UI.histScroll.ZIndex = 21; UI.histScroll.Parent = UI.histFrame; corner(UI.histScroll, 5); pad(UI.histScroll, 4, 4)
-styleButton(UI.histScroll, { strokeTransparency = 0.55 })
+styleSurface(UI.histScroll, { strokeTransparency = 0.55 })
 local hLay = Instance.new("UIListLayout"); hLay.Padding = UDim.new(0, 3); hLay.SortOrder = Enum.SortOrder.LayoutOrder; hLay.Parent = UI.histScroll
 
 makeDraggable(mBar, UI.miniFrame, nil, "mini")
@@ -935,19 +997,25 @@ F.syncMenuH(); centerMain()
 local function syncTabs()
 	S.mode = normMode(S.mode)
 	local g, h = isModeHijau(), isModeHutan()
-	setBtnColor(UI.hijauBtn, g and THEME.btnOn or THEME.btnIdle)
-	setBtnColor(UI.tengahBtn, (not g and not h) and THEME.btnBlue or THEME.btnIdle)
-	setBtnColor(UI.hutanBtn, h and THEME.btnOn or THEME.btnIdle)
+	setBtnState(UI.hijauBtn, g and THEME.btnOn or THEME.btnIdle, g and THEME.strokeActive or nil)
+	setBtnState(UI.tengahBtn, (not g and not h) and THEME.btnBlue or THEME.btnIdle, (not g and not h) and THEME.strokeAccent or nil)
+	setBtnState(UI.hutanBtn, h and THEME.btnOn or THEME.btnIdle, h and THEME.strokeActive or nil)
 	clearHutanSalyaTarget()
 	clearHijauNonSrigalaTargetWhenOff()
 end
 
 local function syncH() if UI.hLabel and UI.hLabel.Parent then UI.hLabel.Text = "Atas: " .. tostring(C.h) end end
 
+local function syncFarmBtn()
+	if not UI.toggleBtn or not UI.toggleBtn.Parent then return end
+	UI.toggleBtn.Text = S.running and "Farm: ON" or "Farm: OFF"
+	setBtnState(UI.toggleBtn, S.running and THEME.btnOn or THEME.btnOff, S.running and THEME.strokeActive or THEME.strokeDanger)
+end
+
 local function paintToggle(btn, label, on)
 	if not btn or not btn.Parent then return end
 	btn.Text = string.format("%s: %s", label, on and "ON" or "OFF")
-	setBtnColor(btn, on and THEME.btnOn or THEME.btnOff)
+	setBtnState(btn, on and THEME.btnOn or THEME.btnOff, on and THEME.strokeActive or THEME.strokeDanger)
 end
 
 local function syncPvpAtkBtn()
@@ -969,12 +1037,13 @@ local function syncFeatureToggles()
 	syncPvpAtkBtn()
 	syncHijauAtkBtn()
 	syncAfkBtn()
+	syncFarmBtn()
 end
 
 local function syncFpsBtn()
 	if UI.fpsBtn and UI.fpsBtn.Parent then
 		UI.fpsBtn.Text = S.fpsEnabled and "FPS Boost: ON" or "FPS Boost: OFF"
-		setBtnColor(UI.fpsBtn, S.fpsEnabled and THEME.btnOn or THEME.btnIdle)
+		setBtnState(UI.fpsBtn, S.fpsEnabled and THEME.btnOn or THEME.btnIdle, S.fpsEnabled and THEME.strokeActive or nil)
 	end
 end
 
@@ -1030,7 +1099,7 @@ F.refreshHist = function()
 	for i = n, 1, -1 do
 		local e = S.rewardHistory[i]
 		local row = Instance.new("Frame"); row.Size = UDim2.new(1, -4, 0, 26); row.BackgroundColor3 = THEME.bgCard; row.BorderSizePixel = 0; row.LayoutOrder = (n - i) + 1; row.ZIndex = 22; row.Parent = UI.histScroll; corner(row, 4)
-		styleButton(row, { strokeTransparency = 0.5 })
+		styleSurface(row, { strokeTransparency = 0.5 })
 		local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.new(1, -8, 1, 0); lbl.Position = UDim2.new(0, 4, 0, 0); lbl.BackgroundTransparency = 1; lbl.TextColor3 = THEME.textPrimary; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.TextWrapped = true; lbl.Font = Enum.Font.SourceSans; lbl.TextSize = C.txtSz; lbl.Text = string.format("#%d [%s] %s", i, tostring(e.time), tostring(e.text)); lbl.ZIndex = 23; lbl.Parent = row
 	end
 	UI.histScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(0, n * 29))
@@ -1376,8 +1445,9 @@ F.refreshCfgs = function()
 	for _, ch in ipairs(UI.cfgScroll:GetChildren()) do if ch:IsA("Frame") then ch:Destroy() end end
 	local names = {}; for k in pairs(M.cfgs.items) do table.insert(names, k) end; table.sort(names)
 	for i, nm in ipairs(names) do
-		local row = Instance.new("Frame"); row.Size = UDim2.new(1, -3, 0, 17); row.BackgroundColor3 = (nm == S.selectedConfig) and THEME.btnOn or THEME.bgCard; row.BorderSizePixel = 0; row.LayoutOrder = i; row.ZIndex = 15; row.Parent = UI.cfgScroll; corner(row, 4)
-		styleButton(row, { strokeTransparency = 0.5 })
+		local isSel = (nm == S.selectedConfig)
+		local row = Instance.new("Frame"); row.Size = UDim2.new(1, -3, 0, 17); row.BackgroundColor3 = isSel and THEME.btnOn or THEME.bgCard; row.BorderSizePixel = 0; row.LayoutOrder = i; row.ZIndex = 15; row.Parent = UI.cfgScroll; corner(row, 4)
+		styleSurface(row, { strokeColor = isSel and THEME.strokeActive or THEME.strokeSubtle, strokeTransparency = isSel and 0.15 or 0.5 })
 		local b = Instance.new("TextButton"); b.Size = UDim2.new(1, -6, 1, 0); b.Position = UDim2.new(0, 3, 0, 0); b.BackgroundTransparency = 1; b.TextColor3 = THEME.textPrimary; b.TextXAlignment = Enum.TextXAlignment.Left; b.TextTruncate = Enum.TextTruncate.AtEnd; b.Font = Enum.Font.SourceSans; b.TextSize = C.txtSz; b.Text = nm; b.ZIndex = 16; b.Parent = row
 		onClick(b, function() S.selectedConfig = nm; UI.cfgBox.Text = nm; M.cfgs.activeName = nm; applyCfg(M.cfgs.items[nm]); F.refreshCfgs(); saveCfgs(); setStatus("Config dimuat: " .. nm) end)
 	end
@@ -1775,7 +1845,7 @@ local function teleToArenaSima()
 	if S.closed then return end
 	local _, hrp, hum = getChar()
 	if not hrp or not hum or hum.Health <= 0 then setStatus("Gagal TP Sima: Karakter belum siap."); return end
-	if S.running then S.running = false; clearRespawnHold(); saveWpProg(); tickDur(); if UI.toggleBtn and UI.toggleBtn.Parent then UI.toggleBtn.Text = "Farm: OFF"; setBtnColor(UI.toggleBtn, THEME.btnOff) end end
+	if S.running then S.running = false; clearRespawnHold(); saveWpProg(); tickDur(); syncFarmBtn() end
 	S.activeModel = nil; S.activePart = nil; clearHb()
 	local target, sima = C.simaPos, Workspace:FindFirstChild("ArenaSima")
 	if sima then
@@ -2248,7 +2318,7 @@ onClick(UI.toggleBtn, function()
 		resetBatch(); resetRuntime(); setFarmCollide(player.Character, true); scanEnemies(true)
 		local chInit, _, humInit = getChar()
 		if chInit and humInit and (not isModeHijau() or canAttackHijau() or findSrigala(false) ~= nil) then equipSlot1Guarded(chInit, humInit) end
-		UI.toggleBtn.Text = "Farm: ON"; setBtnColor(UI.toggleBtn, THEME.btnOn); F.renderStatus()
+		syncFarmBtn(); F.renderStatus()
 		task.spawn(function()
 			while S.running and not S.closed do
 				local ok, err = pcall(function()
@@ -2264,7 +2334,7 @@ onClick(UI.toggleBtn, function()
 			clearRespawnHold(); resetBatch(); tickDur(); clearActive(); setStatus("Status: Idle")
 		end)
 	else
-		clearRespawnHold(); saveWpProg(); resetBatch(); tickDur(); UI.toggleBtn.Text = "Farm: OFF"; setBtnColor(UI.toggleBtn, THEME.btnOff); clearActive(); setStatus(string.format("Status: Idle (Save Titik %d/%d)", S.wp.savedIndex, #C.waypoints))
+		clearRespawnHold(); saveWpProg(); resetBatch(); tickDur(); syncFarmBtn(); clearActive(); setStatus(string.format("Status: Idle (Save Titik %d/%d)", S.wp.savedIndex, #C.waypoints))
 	end
 end)
 
@@ -2378,5 +2448,5 @@ xpcall(function()
 	syncTabs(); loadCfgs(); S.mode = "Tengah"; syncTabs(); syncFeatureToggles(); F.refreshCfgs()
 	for i, c in ipairs(M.subCtrls) do c.setCol(i ~= 2) end
 	hookRewards(); F.refreshHist(); syncPvp(true); F.renderStatus(); F.syncMenuH(); centerMain()
-	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala + Anti-AFK + Polished UI)")
+	print("[BUTO-PVP] FULL Mobile 960x540 aktif (Post-Durga 76s Reset Hold + Strict PVP Gate + Hutan Skip Salya + Hijau Atk Srigala + Anti-AFK + Crafted UI v2)")
 end, function(err) warn("[BUTO-PVP] Init error: " .. tostring(err)) end)
