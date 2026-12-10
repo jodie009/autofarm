@@ -40,6 +40,7 @@ local C = {
 	autoUlt = true, ultCd = 1.5, ultKey = Enum.KeyCode.R,
 	detectRadius = 3500, hutanDetectRadius = 7500, expandHb = true, hbSize = Vector3.new(10, 10, 10),
 	autoDodge = true, dodgeKey = Enum.KeyCode.Q, dodgeCd = 1.1,
+	srigalaDodgeRange = 48, srigalaDodgeCd = 0.65,
 	kumbaDodgeRange = 46, kumbaDodgeCd = 0.55,
 	antiFling = true, maxLinVel = 65, maxAngVel = 12, scanInterval = 3.0,
 	antiAfkEnabled = true, antiAfkInterval = 55, cfgFile = "ButoAutoFarm_Mobile960x540_Configs.json",
@@ -69,7 +70,7 @@ local C = {
 		Vector3.new(13.6, 126.0, -632.4),
 		Vector3.new(-112.8, 122.1, -721.3),
 		Vector3.new(-200.4, 123.0, -695.8),
-		Vector3.new(-2.6, 234.1, -868.4), -- Boss Hutan
+		Vector3.new(-2.6, 234.1, -868.4),
 	},
 	kw = {
 		veg = { "leaf", "leaves", "daun", "grass", "rumput", "bush", "semak", "foliage", "tree", "pohon", "plant", "tanaman", "vine", "fern", "flora", "weed", "moss", "lumut" },
@@ -96,6 +97,7 @@ local S = {
 	wp = { index = 1, savedIndex = 1, lastVisited = 1, clearedAt = nil, delayUntil = 0, delayReason = "", armedLast = false, lastEnemyModel = nil, lastEnemyHum = nil, lastSpawnResume = 0 },
 	hwp = { index = 1, savedIndex = 1, lastVisited = 1, clearedAt = nil, delayUntil = 0, delayReason = "", armedLast = false, lastEnemyModel = nil, lastEnemyHum = nil },
 	srigala = { model = nil, hum = nil, resumeIndex = nil },
+	srigalaWatch = { lastAksi = nil, lastAksiDur = nil, lastCombo = 0, lastDodge = 0, fxThreatUntil = 0, fxThreatPos = nil, fxThreatModel = nil, fxHooked = false },
 	durgaWatch = { lastAksi = nil, lastAksiDur = nil, lastDodge = 0 },
 	kumbaWatch = { model = nil, hum = nil, root = nil, lastAksi = nil, lastAksiDur = nil, lastCombo = 0, lastDodge = 0, hooked = setmetatable({}, { __mode = "k" }) },
 	batch = { locked = false, queue = {}, currentModel = nil },
@@ -807,7 +809,6 @@ local function makePage(accCol)
 	return sf, bLbl
 end
 
--- Page 1: Hijau
 UI.pageHijau, UI.bannerHijau = makePage(Color3.fromRGB(134, 222, 168))
 UI.bannerHijau.Text = "HIJAU · Waypoint + Srigala + PVP"
 UI.swFarmHijau = makeSwitchRow(UI.pageHijau, 24, "Auto Farm", 13, function() F.toggleFarm() end)
@@ -821,7 +822,6 @@ UI.infoHijau.TextXAlignment = Enum.TextXAlignment.Left; UI.infoHijau.TextYAlignm
 UI.infoHijau.TextWrapped = true; UI.infoHijau.Font = Enum.Font.SourceSans; UI.infoHijau.TextSize = C.txtSz
 UI.infoHijau.ZIndex = 13; UI.infoHijau.Parent = UI.pageHijau; corner(UI.infoHijau, 4); pad(UI.infoHijau, 6, 4)
 
--- Page 2: Tengah
 UI.pageTengah, UI.bannerTengah = makePage(Color3.fromRGB(138, 186, 255))
 UI.bannerTengah.Text = "TENGAH · Boss & PVP"
 UI.swFarmTengah = makeSwitchRow(UI.pageTengah, 24, "Auto Farm", 13, function() F.toggleFarm() end)
@@ -834,7 +834,6 @@ UI.infoTengah.TextXAlignment = Enum.TextXAlignment.Left; UI.infoTengah.TextYAlig
 UI.infoTengah.TextWrapped = true; UI.infoTengah.Font = Enum.Font.SourceSans; UI.infoTengah.TextSize = C.txtSz
 UI.infoTengah.ZIndex = 13; UI.infoTengah.Parent = UI.pageTengah; corner(UI.infoTengah, 4); pad(UI.infoTengah, 6, 4)
 
--- Page 3: Hutan (Waypoint Hutan + Skip Salya + TP Hutan + Arena Sima)
 UI.pageHutan, UI.bannerHutan = makePage(Color3.fromRGB(255, 182, 118))
 UI.bannerHutan.Text = "HUTAN · WP + Skip Salya & Sima"
 UI.swFarmHutan = makeSwitchRow(UI.pageHutan, 24, "Auto Farm", 13, function() F.toggleFarm() end)
@@ -848,7 +847,6 @@ UI.infoHutan.TextXAlignment = Enum.TextXAlignment.Left; UI.infoHutan.TextYAlignm
 UI.infoHutan.TextWrapped = true; UI.infoHutan.Font = Enum.Font.SourceSans; UI.infoHutan.TextSize = C.txtSz
 UI.infoHutan.ZIndex = 13; UI.infoHutan.Parent = UI.pageHutan; corner(UI.infoHutan, 4); pad(UI.infoHutan, 6, 4)
 
--- Page 4: Tools (FPS Boost & Fitur + Config + Status)
 UI.pageTools, UI.bannerTools = makePage(Color3.fromRGB(238, 198, 122))
 UI.bannerTools.Text = "TOOLS · Fitur, Config & Status"
 UI.swFps = makeSwitchRow(UI.pageTools, 24, "FPS Boost", 13, function() F.applyFps(not S.fpsEnabled); setStatus(S.fpsEnabled and "FPS Boost: ON" or "FPS Boost: OFF") end)
@@ -1515,83 +1513,115 @@ local function hasAttackAnimTrack(model, hum)
 	return false
 end
 
-local function durgaAttacking(dm, hrp)
-	if not dm or not dm.Parent or not hrp or not hrp.Parent then return false end
-	local dh, rt = dm:FindFirstChildOfClass("Humanoid") or dm:FindFirstChildWhichIsA("Humanoid", true), targetRoot(dm)
-	local dist = rt and (rt.Position - hrp.Position).Magnitude or math.huge
-	local aksi, dur = tostring(dm:GetAttribute("Aksi") or ""), tonumber(dm:GetAttribute("AksiDur")) or 0
-	local chg = (aksi ~= "" and aksi:lower() ~= "diam" and (aksi ~= S.durgaWatch.lastAksi or (dur > 0 and dur ~= S.durgaWatch.lastAksiDur)))
-	S.durgaWatch.lastAksi = aksi; S.durgaWatch.lastAksiDur = dur
-	if dm:GetAttribute("Stunned") == true then return false end
-	if dist <= 32 and hasAttackAnimTrack(dm, dh) then return true end
-	if dist <= 28 and (chg or (aksi ~= "" and aksi:lower() ~= "diam" and dur > 0)) then return true end
-	if rt and dist <= 18 then local d = hrp.Position - rt.Position; if d.Magnitude > 0.01 and rt.CFrame.LookVector:Dot(d.Unit) > 0.72 and aksi:lower() ~= "diam" then return true end end
-	return false
+local function isSrigalaAtkName(s)
+	local l = tostring(s or ""):lower()
+	if l == "" or l == "diam" or l == "idle" or l == "jalan" or l == "lari" then return false end
+	return string.find(l, "gigit", 1, true) ~= nil
+		or string.find(l, "serbu", 1, true) ~= nil
+		or string.find(l, "terkam", 1, true) ~= nil
+		or string.find(l, "lolong", 1, true) ~= nil
+		or string.find(l, "ganda", 1, true) ~= nil
+		or string.find(l, "atk", 1, true) ~= nil
+		or string.find(l, "attack", 1, true) ~= nil
+		or string.find(l, "serang", 1, true) ~= nil
+		or string.find(l, "skill", 1, true) ~= nil
 end
 
-local function hookKumbakarnaWatch(km)
-	if not km or not km:IsA("Model") or S.kumbaWatch.hooked[km] then return end
-	S.kumbaWatch.hooked[km] = true; S.kumbaWatch.model = km
-	S.kumbaWatch.hum = km:FindFirstChildOfClass("Humanoid") or km:FindFirstChildWhichIsA("Humanoid", true); S.kumbaWatch.root = targetRoot(km)
-end
-
-local function getActiveKumbakarna()
-	local w = S.kumbaWatch
-	if w.model and w.model.Parent and w.hum and w.hum.Parent and w.hum.Health > 0 then if not (w.root and w.root.Parent) then w.root = targetRoot(w.model) end; return w.model, w.hum, w.root end
-	w.model = nil; w.hum = nil; w.root = nil
-	if S.activeModel and S.activeModel.Parent and isKumbakarnaBoss(S.activeModel) then
-		local h = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
-		if h and h.Health > 0 then hookKumbakarnaWatch(S.activeModel); return w.model, w.hum, w.root end
+local function hookSrigalaFx()
+	if S.srigalaWatch.fxHooked then return end
+	local folder = ReplicatedStorage:FindFirstChild("SrigalaLiar")
+	local fxEvent = folder and folder:FindFirstChild("FX")
+	if fxEvent and fxEvent:IsA("RemoteEvent") then
+		S.srigalaWatch.fxHooked = true
+		table.insert(M.conn, fxEvent.OnClientEvent:Connect(function(actionName, payload)
+			if S.closed or not C.autoDodge or not isSrigalaAtkName(actionName) then return end
+			S.srigalaWatch.fxThreatUntil = os.clock() + 1.15
+			if type(payload) == "table" then
+				if typeof(payload.pos) == "Vector3" then S.srigalaWatch.fxThreatPos = payload.pos end
+				if typeof(payload.model) == "Instance" and payload.model:IsA("Model") then S.srigalaWatch.fxThreatModel = payload.model end
+			end
+		end))
 	end
-	for _, e in ipairs(M.enemyCache) do if e.isKumbakarna and e.model and e.model.Parent and e.hum and e.hum.Health > 0 then hookKumbakarnaWatch(e.model); return w.model, w.hum, w.root end end
-	local mf = Workspace:FindFirstChild("Musuh")
-	if mf then for _, ch in ipairs(mf:GetChildren()) do if isKumbakarnaBoss(ch) then local h = ch:FindFirstChildOfClass("Humanoid") or ch:FindFirstChildWhichIsA("Humanoid", true); if h and h.Health > 0 then hookKumbakarnaWatch(ch); return w.model, w.hum, w.root end end end end
+end
+
+local function getActiveSrigalaTarget()
+	if S.srigala.model and S.srigala.model.Parent and S.srigala.hum and S.srigala.hum.Parent and S.srigala.hum.Health > 0 then
+		return S.srigala.model, S.srigala.hum, targetRoot(S.srigala.model)
+	end
+	if S.activeModel and S.activeModel.Parent and isSrigala(S.activeModel) then
+		local h = S.activeModel:FindFirstChildOfClass("Humanoid") or S.activeModel:FindFirstChildWhichIsA("Humanoid", true)
+		if h and h.Health > 0 then return S.activeModel, h, targetRoot(S.activeModel) end
+	end
+	if S.srigalaWatch.fxThreatModel and S.srigalaWatch.fxThreatModel.Parent and isSrigala(S.srigalaWatch.fxThreatModel) then
+		local h = S.srigalaWatch.fxThreatModel:FindFirstChildOfClass("Humanoid") or S.srigalaWatch.fxThreatModel:FindFirstChildWhichIsA("Humanoid", true)
+		if h and h.Health > 0 then return S.srigalaWatch.fxThreatModel, h, targetRoot(S.srigalaWatch.fxThreatModel) end
+	end
 	return nil, nil, nil
 end
 
-local function isSlamStr(s)
-	local l = tostring(s or ""):lower()
-	return l ~= "" and (string.find(l, "slam", 1, true) ~= nil or string.find(l, "ground", 1, true) ~= nil or string.find(l, "banting", 1, true) ~= nil or string.find(l, "hentak", 1, true) ~= nil or string.find(l, "smash", 1, true) ~= nil or string.find(l, "stomp", 1, true) ~= nil)
-end
+local function srigalaAttacking(sm, sh, sr, hrp, now)
+	if not hrp or not hrp.Parent then return false end
+	local w = S.srigalaWatch
+	local range = tonumber(C.srigalaDodgeRange) or 48
 
-local function kumbakarnaAttacking(km, kh, kr, hrp)
-	if not km or not km.Parent or not kr or not kr.Parent or not hrp or not hrp.Parent then return false end
-	if km:GetAttribute("Stunned") == true or km:GetAttribute("Tidur") == true then return false end
-	local dist = (kr.Position - hrp.Position).Magnitude
-	if dist > C.kumbaDodgeRange then return false end
-	local aksi, dur, combo = tostring(km:GetAttribute("Aksi") or ""), tonumber(km:GetAttribute("AksiDur")) or 0, tonumber(km:GetAttribute("Combo")) or 0
-	local slamAttr = isSlamStr(aksi) or isSlamStr(km:GetAttribute("Serangan")) or isSlamStr(km:GetAttribute("Skill")) or isSlamStr(km:GetAttribute("Status")) or km:GetAttribute("GroundSlam") == true or km:GetAttribute("Slam") == true
-	local chg = (aksi ~= "" and aksi:lower() ~= "diam" and (aksi ~= S.kumbaWatch.lastAksi or (dur > 0 and dur ~= S.kumbaWatch.lastAksiDur))) or (combo > 0 and combo ~= S.kumbaWatch.lastCombo)
-	S.kumbaWatch.lastAksi = aksi; S.kumbaWatch.lastAksiDur = dur; S.kumbaWatch.lastCombo = combo
-	if hasAttackAnimTrack(km, kh) or (slamAttr and (dur > 0 or chg or dist <= C.kumbaDodgeRange)) or chg or (aksi ~= "" and aksi:lower() ~= "diam" and dur > 0) then return true end
-	if dist <= 26 then local d = hrp.Position - kr.Position; if d.Magnitude > 0.01 and kr.CFrame.LookVector:Dot(d.Unit) > 0.65 and aksi:lower() ~= "diam" then return true end end
+	if w.fxThreatUntil > now then
+		local refPos = w.fxThreatPos or (sr and sr.Position)
+		if not refPos or (refPos - hrp.Position).Magnitude <= (range + 12) then return true end
+	end
+
+	if not sm or not sm.Parent or not sr or not sr.Parent or sm:GetAttribute("Stunned") == true then return false end
+	local dist = (sr.Position - hrp.Position).Magnitude
+	if dist > range then return false end
+
+	local aksi = tostring(sm:GetAttribute("Aksi") or "")
+	local dur = tonumber(sm:GetAttribute("AksiDur")) or 0
+	local combo = tonumber(sm:GetAttribute("Combo")) or 0
+	local chg = (isSrigalaAtkName(aksi) and (aksi ~= w.lastAksi or (dur > 0 and dur ~= w.lastAksiDur)))
+		or (combo > 0 and combo ~= w.lastCombo)
+
+	w.lastAksi = aksi
+	w.lastAksiDur = dur
+	w.lastCombo = combo
+
+	if hasAttackAnimTrack(sm, sh) or chg or (isSrigalaAtkName(aksi) and dur > 0) then return true end
+	if dist <= 32 then
+		local toPlr = hrp.Position - sr.Position
+		if toPlr.Magnitude > 0.01 and sr.CFrame.LookVector:Dot(toPlr.Unit) > 0.62 and aksi:lower() ~= "diam" then return true end
+	end
 	return false
 end
 
 local function tryDodge(hrp, hum)
 	if S.closed or not C.autoDodge or not hrp or not hum or hum.Health <= 0 then return false end
-	if isModeHijau() and not canAttackHijau() and not isSrigala(S.activeModel) then return false end
+	if isModeHijau() and not canAttackHijau() and not isSrigala(S.activeModel) and not isSrigala(S.srigala.model) then return false end
+
+	hookSrigalaFx()
+
 	local now = os.clock()
-	if not isModeHijau() and not isModeHutan() and (now - S.kumbaWatch.lastDodge) >= C.kumbaDodgeCd then
-		local km, kh, kr = getActiveKumbakarna()
-		if km and kh and kr and (kr.Position - hrp.Position).Magnitude <= (C.kumbaDodgeRange + 10) then
-			local hp, drop = hum.Health, (S.lastHealth ~= nil and hum.Health < S.lastHealth); S.lastHealth = hp
-			if kumbakarnaAttacking(km, kh, kr, hrp) or drop then S.kumbaWatch.lastDodge = now; S.lastDodge = now; pressKey(C.dodgeKey); return true end
-		end
-	end
-	if not isModeHutan() then
-		local dm, dh = getActiveDurga()
-		if dm and dh and dh.Health > 0 and (now - S.durgaWatch.lastDodge) >= math.max(0.45, C.dodgeCd * 0.65) then
-			local hp, drop = hum.Health, (S.lastHealth ~= nil and hum.Health < S.lastHealth); S.lastHealth = hp
-			if durgaAttacking(dm, hrp) or drop then S.durgaWatch.lastDodge = now; S.lastDodge = now; pressKey(C.dodgeKey); return true end
-		end
-	end
-	if (now - S.lastDodge) < C.dodgeCd then return false end
 	local hp = hum.Health
-	local hit = (S.lastHealth ~= nil and hp < S.lastHealth) or (S.activePart and S.activePart.Parent and (S.activePart.Position - hrp.Position).Magnitude <= 13 and S.activePart.CFrame.LookVector:Dot((hrp.Position - S.activePart.Position).Unit) > 0.65)
+	local hpDrop = (S.lastHealth ~= nil and hp < S.lastHealth)
 	S.lastHealth = hp
+
+	-- Khusus Srigala saja
+	local sm, sh, sr = getActiveSrigalaTarget()
+	if (sm ~= nil or S.srigalaWatch.fxThreatUntil > now) and (now - S.srigalaWatch.lastDodge) >= (tonumber(C.srigalaDodgeCd) or 0.65) then
+		if srigalaAttacking(sm, sh, sr, hrp, now) or hpDrop then
+			S.srigalaWatch.lastDodge = now
+			S.lastDodge = now
+			S.srigalaWatch.fxThreatUntil = 0
+			pressKey(C.dodgeKey)
+			return true
+		end
+	end
+
+	-- Dodge umum untuk musuh biasa
+	if (now - S.lastDodge) < C.dodgeCd then return false end
+	local hit = hpDrop or (S.activePart and S.activePart.Parent and (S.activePart.Position - hrp.Position).Magnitude <= 13 and S.activePart.CFrame.LookVector:Dot((hrp.Position - S.activePart.Position).Unit) > 0.65)
 	if not hit then return false end
-	S.lastDodge = now; pressKey(C.dodgeKey); return true
+
+	S.lastDodge = now
+	pressKey(C.dodgeKey)
+	return true
 end
 
 local function tryUlt()
@@ -1662,7 +1692,7 @@ local function scanEnemies(allowFullWorld)
 			if d:IsA("Humanoid") and d.Health > 0 then
 				local m = (d.Parent and d.Parent:IsA("Model")) and d.Parent or findEnemyAnc(d)
 				if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
-					M.trackedHum[m] = d; if isDurga(m) then S.lastDurgaModel = m end; if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
+					M.trackedHum[m] = d; if isDurga(m) then S.lastDurgaModel = m end
 				end
 			end
 		end
@@ -1676,7 +1706,7 @@ local function scanEnemies(allowFullWorld)
 		if d:IsA("Humanoid") and d.Health > 0 then
 			local m = (d.Parent and d.Parent:IsA("Model")) and d.Parent or findEnemyAnc(d)
 			if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
-				M.trackedHum[m] = d; if isDurga(m) then S.lastDurgaModel = m end; if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
+				M.trackedHum[m] = d; if isDurga(m) then S.lastDurgaModel = m end
 			end
 		end
 		scanned += 1
@@ -1697,7 +1727,6 @@ local function getEnemies(force)
 			if rt then
 				local nl, dg = m.Name:lower(), isDurga(m)
 				if dg and h.Health > 0 and not isModeHutan() then S.lastDurgaModel = m; if not S.chestClaimed and not isWaitingDungeonReset() then clearPostRewardLock() end end
-				if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
 				table.insert(list, { model = m, hum = h, root = rt, isDurga = dg, isPrabuSalya = isPrabuSalya(m), isButoPrabuSalya = isButoPrabuSalya(m), isKumbakarna = string.find(nl, "kumbakarna", 1, true) ~= nil, isIndrajit = string.find(nl, "indrajit", 1, true) ~= nil, isSrigala = isSrigala(m) })
 			end
 		end
@@ -1971,6 +2000,7 @@ local function resetRuntime()
 	S.wp.delayUntil = 0; S.wp.delayReason = ""; S.wp.armedLast = false; S.wp.lastEnemyModel = nil; S.wp.lastEnemyHum = nil
 	S.hwp.delayUntil = 0; S.hwp.delayReason = ""; S.hwp.armedLast = false; S.hwp.lastEnemyModel = nil; S.hwp.lastEnemyHum = nil
 	S.srigala.model = nil; S.srigala.hum = nil; S.srigala.resumeIndex = nil
+	S.srigalaWatch.lastAksi = nil; S.srigalaWatch.lastAksiDur = nil; S.srigalaWatch.lastCombo = 0; S.srigalaWatch.fxThreatUntil = 0; S.srigalaWatch.fxThreatPos = nil; S.srigalaWatch.fxThreatModel = nil
 	S.kumbaWatch.model = nil; S.kumbaWatch.hum = nil; S.kumbaWatch.root = nil; S.kumbaWatch.lastAksi = nil; S.kumbaWatch.lastAksiDur = nil; S.kumbaWatch.lastCombo = 0
 	local _, hrp = getChar()
 	if hrp and hrp.Parent then hrp.Anchored = false end
@@ -2062,7 +2092,6 @@ local function farmStep(char, hrp, hum)
 	local ch = S.batch.queue[1]
 	if ch and ch.hum and ch.hum.Health > 0 then
 		S.batch.currentModel = ch.model; S.activeModel = ch.model; S.activePart = ch.root
-		if isKumbakarnaBoss(ch.model) then hookKumbakarnaWatch(ch.model) end
 		updHeight(ch.model); F.expandHb(ch.model); tpPos(hrp, ch.root.Position); local uf = tryUlt()
 		local tagSalya = (not isModeHutan() and ch.isPrabuSalya) and (ch.isButoPrabuSalya and " [Buto Prabu Salya]" or " [Prabu Salya]") or ""
 		setStatus(string.format("[Scan Stop | Sisa:%d]%s %s (%.0fm)\nTool: %s | Atas: %d%s%s", #S.batch.queue, tagSalya, ch.model.Name, (pos - ch.root.Position).Magnitude, tool and tool.Name or "None", C.h, uf and " | ULT:R" or "", dodged and " | DODGE" or ""))
@@ -2242,13 +2271,13 @@ table.insert(M.conn, Workspace.DescendantAdded:Connect(function(d)
 	if d:IsA("Humanoid") then
 		local m = (d.Parent and d.Parent:IsA("Model")) and d.Parent or findEnemyAnc(d)
 		if m and m ~= player.Character and not Players:GetPlayerFromCharacter(m) and not isExcluded(m, d) then
-			M.trackedHum[m] = d; if isDurga(m) and not isModeHutan() then S.lastDurgaModel = m end; if isKumbakarnaBoss(m) then hookKumbakarnaWatch(m) end
+			M.trackedHum[m] = d; if isDurga(m) and not isModeHutan() then S.lastDurgaModel = m end
 			if not isModeHutan() and C.prioPrabuSalya and isPrabuSalya(m) then S.lastEnemyCache = 0; resetBatch() end
 		end
 	elseif d:IsA("Model") and not Players:GetPlayerFromCharacter(d) then
 		local h = d:FindFirstChildOfClass("Humanoid")
 		if h and h.Health > 0 and not isExcluded(d, h) then
-			M.trackedHum[d] = h; if isDurga(d) and not isModeHutan() then S.lastDurgaModel = d end; if isKumbakarnaBoss(d) then hookKumbakarnaWatch(d) end
+			M.trackedHum[d] = h; if isDurga(d) and not isModeHutan() then S.lastDurgaModel = d end
 			if not isModeHutan() and C.prioPrabuSalya and isPrabuSalya(d) then S.lastEnemyCache = 0; resetBatch() end
 		end
 	end
@@ -2288,6 +2317,7 @@ table.insert(M.conn, RunService.Heartbeat:Connect(function()
 	else S.activeModel = nil; S.activePart = nil; updHeight(nil); hrp.Anchored = false end
 end))
 
+hookSrigalaFx()
 initAntiAfk()
 task.spawn(scanEnemies)
 xpcall(function()
